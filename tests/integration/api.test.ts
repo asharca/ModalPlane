@@ -588,4 +588,250 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
     expect(delRes.status).toBe(204);
     expect((await app.request("/api/v1/models", { headers: bearerHeaders })).status).toBe(401);
   });
+
+  it("serves Streamable HTTP MCP server with Bearer auth, tools, resources, and owner isolation", async () => {
+    const { MCP_TOOL_NAMES } = await import("../../apps/api/src/mcp.ts");
+
+    const createKey = async (cookie: string, name: string) => {
+      const res = await app.request("/api/v1/api-keys", {
+        method: "POST",
+        headers: headers(cookie),
+        body: JSON.stringify({ name }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as { id: string; key: string };
+    };
+
+    const aliceKey = await createKey(alice, "Alice MCP Key");
+    const bobKey = await createKey(bob, "Bob MCP Key");
+
+    const initBody = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "modalplane-test", version: "1.0.0" },
+      },
+    };
+
+    // Unauthenticated & cookie-only requests must be rejected with 401 + WWW-Authenticate
+    const unauthRes = await app.request("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(initBody),
+    });
+    expect(unauthRes.status).toBe(401);
+    expect(unauthRes.headers.get("www-authenticate")).toContain("Bearer");
+
+    const cookieOnlyRes = await app.request("/mcp", {
+      method: "POST",
+      headers: headers(alice),
+      body: JSON.stringify(initBody),
+    });
+    expect(cookieOnlyRes.status).toBe(401);
+    expect(cookieOnlyRes.headers.get("www-authenticate")).toContain("Bearer");
+
+    const invalidBearerRes = await app.request("/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer mp_invalid_token_value",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(initBody),
+    });
+    expect(invalidBearerRes.status).toBe(401);
+
+    const mcpRpc = async (
+      token: string,
+      method: string,
+      params?: Record<string, unknown>,
+      id = Math.floor(Math.random() * 100_000) + 1,
+    ) => {
+      const res = await app.request("/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        jsonrpc: string;
+        id: number;
+        result?: Record<string, unknown>;
+        error?: Record<string, unknown>;
+      };
+    };
+
+    // Initialize works even without text/event-stream Accept header (normalized server-side)
+    const compatInit = await app.request("/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${aliceKey.key}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(initBody),
+    });
+    expect(compatInit.status).toBe(200);
+    const compatJson = (await compatInit.json()) as { result?: { serverInfo?: { name: string } } };
+    expect(compatJson.result?.serverInfo?.name).toBe("ModalPlane");
+
+    // tools/list returns all 11 multimodal tools and zero admin/api-key tools
+    const listTools = await mcpRpc(aliceKey.key, "tools/list", {});
+    const toolNames = ((listTools.result?.tools as Array<{ name: string }>) ?? []).map(
+      (tool) => tool.name,
+    );
+    expect(toolNames.sort()).toEqual([...MCP_TOOL_NAMES].sort());
+    expect(toolNames.some((n) => n.includes("admin") || n.includes("api_key"))).toBe(false);
+
+    // resources/list and resources/read return live models + account quotas
+    const listResources = await mcpRpc(aliceKey.key, "resources/list", {});
+    const resourceUris = ((listResources.result?.resources as Array<{ uri: string }>) ?? []).map(
+      (r) => r.uri,
+    );
+    expect(resourceUris).toContain("modalplane://models");
+    expect(resourceUris).toContain("modalplane://account");
+
+    const readModelsResource = await mcpRpc(aliceKey.key, "resources/read", {
+      uri: "modalplane://models",
+    });
+    const modelContents =
+      (readModelsResource.result?.contents as Array<{ text: string }> | undefined)?.[0]?.text ?? "";
+    expect(JSON.parse(modelContents).items.some((m: { id: string }) => m.id === "demo-echo")).toBe(
+      true,
+    );
+
+    const readAccountResource = await mcpRpc(aliceKey.key, "resources/read", {
+      uri: "modalplane://account",
+    });
+    const accountText =
+      (readAccountResource.result?.contents as Array<{ text: string }> | undefined)?.[0]?.text ??
+      "";
+    expect(JSON.parse(accountText).id).toBe(aliceId);
+
+    const callTool = async (token: string, name: string, args: Record<string, unknown> = {}) => {
+      const rpc = await mcpRpc(token, "tools/call", { name, arguments: args });
+      const result = rpc.result as {
+        isError?: boolean;
+        content: Array<{ type: string; text?: string }>;
+      };
+      return result;
+    };
+
+    const acct = await callTool(aliceKey.key, "get_account_info");
+    expect(acct.isError).not.toBe(true);
+    expect(JSON.parse(acct.content[0].text!).id).toBe(aliceId);
+
+    const modelsTool = await callTool(aliceKey.key, "list_models", { operation: "system.echo" });
+    expect(modelsTool.isError).not.toBe(true);
+    expect(JSON.parse(modelsTool.content[0].text!).items).toHaveLength(1);
+
+    // upload_asset (PDF via base64 + Markdown via UTF-8 textContent)
+    const pdfPayload = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n").toString(
+      "base64",
+    );
+    const upPdf = await callTool(aliceKey.key, "upload_asset", {
+      filename: "mcp-doc.pdf",
+      contentBase64: pdfPayload,
+    });
+    expect(upPdf.isError).not.toBe(true);
+    const pdfAsset = JSON.parse(upPdf.content[0].text!).asset as { id: string; mimeType: string };
+    expect(pdfAsset.mimeType).toBe("application/pdf");
+
+    const upText = await callTool(aliceKey.key, "upload_asset", {
+      filename: "notes.md",
+      textContent: "# ModalPlane MCP\nHello UTF-8",
+    });
+    expect(upText.isError).not.toBe(true);
+    const textAsset = JSON.parse(upText.content[0].text!).asset as { id: string; mimeType: string };
+    expect(textAsset.mimeType).toBe("text/markdown");
+
+    const listedAssets = await callTool(aliceKey.key, "list_assets", { q: "notes.md" });
+    expect(JSON.parse(listedAssets.content[0].text!).items[0].id).toBe(textAsset.id);
+
+    const readTextAsset = await callTool(aliceKey.key, "read_asset", { assetId: textAsset.id });
+    const parsedTextRead = JSON.parse(readTextAsset.content[0].text!);
+    expect(parsedTextRead.content).toBe("# ModalPlane MCP\nHello UTF-8");
+    expect(parsedTextRead.truncated).toBe(false);
+
+    const readPdfAsset = await callTool(aliceKey.key, "read_asset", { assetId: pdfAsset.id });
+    const parsedPdfRead = JSON.parse(readPdfAsset.content[0].text!);
+    expect(parsedPdfRead.downloadPath).toBe(`/api/v1/assets/${pdfAsset.id}/download`);
+
+    // submit_task + worker processing + get_task(includeEvents)
+    const submitted = await callTool(aliceKey.key, "submit_task", {
+      operation: "system.echo",
+      deploymentId: "demo-echo",
+      inputs: [{ slot: "text", type: "text", text: "mcp echo payload" }],
+      parameters: { delayMs: 0 },
+    });
+    expect(submitted.isError).not.toBe(true);
+    const submittedTask = JSON.parse(submitted.content[0].text!).task as { id: string };
+
+    await processTask(job(submittedTask.id), dependencies);
+
+    const taskDetail = await callTool(aliceKey.key, "get_task", {
+      taskId: submittedTask.id,
+      includeEvents: true,
+    });
+    expect(taskDetail.isError).not.toBe(true);
+    const taskDetailBody = JSON.parse(taskDetail.content[0].text!);
+    expect(taskDetailBody.task.status).toBe("succeeded");
+    expect(taskDetailBody.events.length).toBeGreaterThanOrEqual(2);
+
+    const listedTasks = await callTool(aliceKey.key, "list_tasks", { status: "succeeded" });
+    expect(
+      JSON.parse(listedTasks.content[0].text!).items.some(
+        (item: { id: string }) => item.id === submittedTask.id,
+      ),
+    ).toBe(true);
+
+    // Cross-user isolation: Bob's Bearer key cannot access Alice's assets or tasks
+    const bobReadAsset = await callTool(bobKey.key, "read_asset", { assetId: textAsset.id });
+    expect(bobReadAsset.isError).toBe(true);
+    expect(bobReadAsset.content[0].text).toContain("ASSET_NOT_FOUND");
+
+    const bobDeleteAsset = await callTool(bobKey.key, "delete_asset", { assetId: textAsset.id });
+    expect(bobDeleteAsset.isError).toBe(true);
+    expect(bobDeleteAsset.content[0].text).toContain("ASSET_NOT_FOUND");
+
+    const bobGetTask = await callTool(bobKey.key, "get_task", { taskId: submittedTask.id });
+    expect(bobGetTask.isError).toBe(true);
+    expect(bobGetTask.content[0].text).toContain("TASK_NOT_FOUND");
+
+    // Submit a queued task -> cancel_task -> delete_task; and delete_asset cleanup
+    const queuedTaskRes = await callTool(aliceKey.key, "submit_task", {
+      operation: "system.echo",
+      deploymentId: "demo-echo",
+      inputs: [{ slot: "text", type: "text", text: "to cancel via mcp" }],
+      parameters: { delayMs: 0 },
+    });
+    const queuedTaskId = (JSON.parse(queuedTaskRes.content[0].text!).task as { id: string }).id;
+
+    const canceledRes = await callTool(aliceKey.key, "cancel_task", { taskId: queuedTaskId });
+    expect(canceledRes.isError).not.toBe(true);
+    expect(JSON.parse(canceledRes.content[0].text!).task.status).toBe("canceled");
+
+    const deletedTaskRes = await callTool(aliceKey.key, "delete_task", { taskId: queuedTaskId });
+    expect(deletedTaskRes.isError).not.toBe(true);
+    expect(JSON.parse(deletedTaskRes.content[0].text!).deleted).toBe(true);
+
+    const deletedAssetRes = await callTool(aliceKey.key, "delete_asset", { assetId: pdfAsset.id });
+    expect(deletedAssetRes.isError).not.toBe(true);
+    expect(JSON.parse(deletedAssetRes.content[0].text!).deleted).toBe(true);
+
+    // Clean up keys created in this test
+    for (const keyId of [aliceKey.id, bobKey.id]) {
+      const cookie = keyId === aliceKey.id ? alice : bob;
+      await app.request(`/api/v1/api-keys/${keyId}`, {
+        method: "DELETE",
+        headers: headers(cookie),
+      });
+    }
+  });
 });

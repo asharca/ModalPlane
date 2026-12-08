@@ -53,6 +53,8 @@ describe("OpenAPI specification and Scalar docs", () => {
   it("keeps structural parity between Chinese and English OpenAPI documents", () => {
     expect(zhDoc.info.title).toContain("ModalPlane");
     expect(enDoc.info.title).toContain("ModalPlane");
+    expect(zhDoc.info.description).toContain("/mcp");
+    expect(enDoc.info.description).toContain("/mcp");
     expect(stripProse(zhDoc)).toEqual(stripProse(enDoc));
   });
 

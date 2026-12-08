@@ -152,6 +152,28 @@ export function Keys() {
         "        break",
         "    time.sleep(2)",
       ].join("\n"),
+      mcp: [
+        "// 客户端 MCP 配置示例（适用于 Cursor / Claude Code / Antigravity 等 Streamable HTTP 客户端）",
+        JSON.stringify(
+          {
+            mcpServers: {
+              modalplane: {
+                url: `${origin}/mcp`,
+                headers: {
+                  Authorization: `Bearer ${credentialPlaceholder}`,
+                },
+              },
+            },
+          },
+          null,
+          2,
+        ),
+        "",
+        "# 已提供工具（11 个）与只读资源（2 个）：",
+        "# - 账户与模型：get_account_info, list_models, modalplane://models, modalplane://account",
+        "# - 私有资产：upload_asset, list_assets, read_asset, delete_asset",
+        "# - 多模态任务：submit_task（可选 waitSeconds 等待终态）, list_tasks, get_task, cancel_task, delete_task",
+      ].join("\n"),
     }),
     [credentialPlaceholder, origin, sampleDocModel, sampleTextModel],
   );
@@ -366,28 +388,50 @@ export function Keys() {
               多模态 API 快速接入示例
             </CardTitle>
             <CardDescription className="text-xs">
-              所有接口在 /docs 均提供交互式调试（Scalar OpenAPI 3.1）。
+              支持标准 HTTP 调用（详情见 /docs）与 Streamable HTTP MCP 接入（端点：{origin}/mcp）。
             </CardDescription>
           </div>
-          <a
-            href="/docs?lang=zh"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-          >
-            前往 /docs 查看完整接口 <ExternalLink className="size-3" />
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 rounded-full px-2.5 text-[11px]"
+              onClick={() => void copyText(`${origin}/mcp`, "mcp-endpoint")}
+            >
+              {copiedId === "mcp-endpoint" ? (
+                <>
+                  <Check className="size-3 text-emerald-500" />
+                  已复制 MCP 地址
+                </>
+              ) : (
+                <>
+                  <Copy className="size-3" />
+                  复制 MCP 地址
+                </>
+              )}
+            </Button>
+            <a
+              href="/docs?lang=zh"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              前往 /docs 查看完整接口 <ExternalLink className="size-3" />
+            </a>
+          </div>
         </CardHeader>
         <CardContent className="py-5">
-          <Tabs defaultValue="models" variant="pill">
+          <Tabs defaultValue="mcp" variant="pill">
             <TabsList>
+              <TabsTrigger value="mcp">MCP 接入</TabsTrigger>
               <TabsTrigger value="models">获取模型列表</TabsTrigger>
               <TabsTrigger value="text">文本推理任务</TabsTrigger>
               <TabsTrigger value="upload">文件上传与解析</TabsTrigger>
               <TabsTrigger value="python">Python 示例</TabsTrigger>
             </TabsList>
 
-            {(["models", "text", "upload", "python"] as const).map((tabKey) => (
+            {(["mcp", "models", "text", "upload", "python"] as const).map((tabKey) => (
               <TabsContent key={tabKey} value={tabKey} className="mt-4">
                 <div className="relative rounded-xl border border-border bg-muted/40">
                   <Button

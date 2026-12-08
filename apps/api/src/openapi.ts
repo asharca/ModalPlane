@@ -69,7 +69,12 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
           "```\nAuthorization: Bearer mp_xxxxxxxxxxxxxxxx\n```\n\n" +
           "使用 API 密钥时无需浏览器 `Origin` 头；出于最小权限原则，API 密钥不可访问 `/api/v1/api-keys` 与管理员接口 `/api/v1/admin/*`。\n\n" +
           "### 2. 网页会话 Cookie\n" +
-          "通过 `/api/auth/sign-in/email` 登录后携带 `better-auth.session_token` Cookie；写请求（`POST` / `PUT` / `DELETE`）须携带与站点一致的 `Origin`。"
+          "通过 `/api/auth/sign-in/email` 登录后携带 `better-auth.session_token` Cookie；写请求（`POST` / `PUT` / `DELETE`）须携带与站点一致的 `Origin`。\n\n" +
+          "## MCP（Model Context Protocol）服务端\n\n" +
+          "ModalPlane 同时在 `POST /mcp` 提供无状态 **Streamable HTTP MCP** 服务，供 Claude Code、Cursor、Antigravity 等 Agent 客户端直接调用。\n\n" +
+          "- **认证方式**：仅接受 `Authorization: Bearer mp_...`（与多模态 API 共享密钥与用户配额/资产隔离边界）。\n" +
+          "- **提供工具**：`get_account_info`、`list_models`、`upload_asset`、`list_assets`、`read_asset`、`delete_asset`、`submit_task`、`list_tasks`、`get_task`、`cancel_task`、`delete_task`。\n" +
+          "- **只读资源**：`modalplane://models`、`modalplane://account`。"
         : "Unified multimodal API for text generation, document parsing (MinerU), image understanding and generation, audio transcription/understanding/synthesis, video frame analysis, and video generation through administrator-configured deployments.\n\n" +
           "## Workflow\n\n" +
           "1. Call `GET /api/v1/models` and pick an enabled `deploymentId` matching your desired `operation`, input slots, and `parameterSchema`.\n" +
@@ -84,7 +89,12 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
           "```\nAuthorization: Bearer mp_xxxxxxxxxxxxxxxx\n```\n\n" +
           "Bearer API key requests do not require a browser `Origin` header. For least privilege, API keys cannot manage keys (`/api/v1/api-keys`) or call admin endpoints (`/api/v1/admin/*`).\n\n" +
           "### 2. Session Cookie (Web UI)\n" +
-          "Sign in via `/api/auth/sign-in/email` to receive `better-auth.session_token`. Cookie-authenticated mutations (`POST`, `PUT`, `DELETE`) must carry a matching `Origin` header.",
+          "Sign in via `/api/auth/sign-in/email` to receive `better-auth.session_token`. Cookie-authenticated mutations (`POST`, `PUT`, `DELETE`) must carry a matching `Origin` header.\n\n" +
+          "## MCP (Model Context Protocol)\n\n" +
+          "ModalPlane also exposes a stateless **Streamable HTTP MCP** server at `POST /mcp` for agent clients such as Claude Code, Cursor, and Antigravity.\n\n" +
+          "- **Authentication**: Accepts `Authorization: Bearer mp_...` (shares the exact key validation, quotas, and user isolation as `/api/v1/*`).\n" +
+          "- **Tools**: `get_account_info`, `list_models`, `upload_asset`, `list_assets`, `read_asset`, `delete_asset`, `submit_task`, `list_tasks`, `get_task`, `cancel_task`, `delete_task`.\n" +
+          "- **Read-only Resources**: `modalplane://models`, `modalplane://account`.",
     },
     servers: [{ url: "/" }],
     tags: [

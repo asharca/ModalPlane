@@ -18,6 +18,7 @@ export default defineConfig({
     proxy: {
       "/api": "http://127.0.0.1:3001",
       "/docs": "http://127.0.0.1:3001",
+      "/mcp": "http://127.0.0.1:3001",
     },
   },
   build: { outDir: "dist", emptyOutDir: true },

@@ -2,13 +2,46 @@
 
 ModalPlane 提供基于 **OpenAPI 3.1.0** 的中英双语接口规范与交互式文档（Scalar）：
 
+- **API 密钥（Bearer Token，`/keys`）**：生成 `mp_` 密钥后同时可用于 REST `/api/v1/*` 与 Streamable HTTP MCP `/mcp` 端点。
 - **交互式文档页**：`GET /docs`（支持 `?lang=zh` / `?lang=en`，默认简体中文）
 - **OpenAPI JSON**：`GET /api/openapi`（支持 `?lang=zh` / `?lang=en`）
+- **MCP 端点**：`POST /mcp`（无状态 Streamable HTTP，见下方 MCP 工具列表）
 
 ## 认证方式
 
-1. **API 密钥（Bearer Token，推荐程序/脚本调用）**：在网页端「API 密钥」（`/keys`）生成 `mp_` 密钥，通过 `Authorization: Bearer mp_...` 调用 `/api/v1/*` 接口（无需浏览器 `Origin`）。API 密钥不可调用 `/api/v1/api-keys` 和 `/api/v1/admin/*`。
+1. **API 密钥（Bearer Token，推荐程序/脚本/MCP 客户端调用）**：在网页端「API 密钥」（`/keys`）生成 `mp_` 密钥，通过 `Authorization: Bearer mp_...` 调用 `/api/v1/*` 与 `/mcp` 接口（无需浏览器 `Origin`）。API 密钥不可调用 `/api/v1/api-keys` 和 `/api/v1/admin/*`。
 2. **Better Auth 会话 Cookie**：Cookie 认证的写请求（`POST` / `PUT` / `DELETE`）必须携带与 `WEB_ORIGIN` 一致的 `Origin`。
+
+## MCP（Model Context Protocol）服务端
+
+在 `/mcp` 提供无状态 Streamable HTTP MCP 服务（基于 `@modelcontextprotocol/sdk`），强制要求 `Authorization: Bearer mp_...` API 密钥认证（仅限当前用户配额与私有资产作用域，不开放管理或密钥管理能力）：
+
+- **客户端配置示例**：
+  ```json
+  {
+    "mcpServers": {
+      "modalplane": {
+        "url": "https://你的域名/mcp",
+        "headers": {
+          "Authorization": "Bearer mp_你的密钥"
+        }
+      }
+    }
+  }
+  ```
+- **提供的工具（11 个）**：
+  - `get_account_info`：查询当前账号信息与实时任务/存储配额；
+  - `list_models`：查询已启用模型部署及输入槽位/参数 Schema（支持按 `operation` 过滤）；
+  - `upload_asset`：通过 `contentBase64`（二进制魔数校验）或 UTF-8 `textContent`（`.txt`/`.md`/`.json` 等纯文本）上传私有资产（内联单次上限 16 MiB）；
+  - `list_assets`：分页查询本人资产（支持 `kind` 与文件名关键词 `q`）；
+  - `read_asset`：读取本人就绪资产——文本/JSON 返回 UTF-8 内容（支持截断上限），4 MiB 以内图片/音频返回 MCP 原生 `image`/`audio` 内容块，其余大文件/PDF/视频返回元数据与 `/api/v1/assets/{id}/download` 下载路径；
+  - `delete_asset`：删除未被任务引用的本人资产；
+  - `submit_task`：提交多模态任务（支持 `waitSeconds` 0–55 秒同步等待终态）；
+  - `list_tasks`：分页查询本人任务（支持 `status`、`operation`、`q`）；
+  - `get_task`：查询任务详情与可选事件时间线（支持 `waitSeconds` 0–55 秒等待）；
+  - `cancel_task`：取消排队中或运行中的本人任务；
+  - `delete_task`：删除终态任务记录。
+- **只读资源（2 个）**：`modalplane://models`、`modalplane://account`。
 
 ## 公开与用户接口
 
