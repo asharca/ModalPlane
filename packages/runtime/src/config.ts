@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { z } from "zod";
 const booleanEnv = z.enum(["true", "false"]).transform((value) => value === "true");
+/** Compose passes an unset `${VAR:-}` as an empty string; treat it as absent. */
+const optionalEnv = <T extends z.ZodType>(schema: T) => z.preprocess((value) => value === "" ? undefined : value, schema.optional());
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   HOST: z.string().default("127.0.0.1"), PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -14,7 +16,7 @@ export const envSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(2),
   ENABLE_DEMO_ADAPTER: booleanEnv.default(false), MODELS_CONFIG: z.string().default("config/models.local.json"),
   // OpenID Connect single sign-on. All three of issuer, client id and secret enable it; none disables it.
-  OIDC_ISSUER: z.url().optional(), OIDC_CLIENT_ID: z.string().min(1).optional(), OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+  OIDC_ISSUER: optionalEnv(z.url()), OIDC_CLIENT_ID: optionalEnv(z.string()), OIDC_CLIENT_SECRET: optionalEnv(z.string()),
   OIDC_PROVIDER_NAME: z.string().min(1).max(40).default("SSO"),
 });
 export type Environment = z.infer<typeof envSchema>;

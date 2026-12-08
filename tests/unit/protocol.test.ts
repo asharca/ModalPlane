@@ -23,7 +23,7 @@ describe("public request boundary", () => {
 describe("single sign-on configuration", () => {
   const base = { WEB_ORIGIN: "https://mp.example.test", BETTER_AUTH_URL: "https://mp.example.test", BETTER_AUTH_SECRET: "x".repeat(40), DATABASE_URL: "postgresql://db/modalplane", NODE_ENV: "production" };
   const oidc = { OIDC_ISSUER: "https://sso.example.test/realms/main", OIDC_CLIENT_ID: "modalplane", OIDC_CLIENT_SECRET: "secret" };
-  it("stays disabled without OIDC settings", () => expect(readEnvironment(base).OIDC_ISSUER).toBeUndefined());
+  it("stays disabled without OIDC settings, including empty values from Compose", () => expect(readEnvironment({ ...base, OIDC_ISSUER: "", OIDC_CLIENT_ID: "", OIDC_CLIENT_SECRET: "" }).OIDC_ISSUER).toBeUndefined());
   it("accepts a complete HTTPS configuration", () => expect(readEnvironment({ ...base, ...oidc }).OIDC_CLIENT_ID).toBe("modalplane"));
   it("rejects a partial configuration instead of silently disabling SSO", () => expect(() => readEnvironment({ ...base, OIDC_ISSUER: oidc.OIDC_ISSUER, OIDC_CLIENT_ID: "modalplane" })).toThrow(/together/));
   it("requires an HTTPS issuer in production", () => expect(() => readEnvironment({ ...base, ...oidc, OIDC_ISSUER: "http://sso.example.test/realms/main" })).toThrow(/HTTPS/));
