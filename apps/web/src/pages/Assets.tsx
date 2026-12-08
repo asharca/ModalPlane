@@ -1,0 +1,14 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@asharca/ui/controls";
+import { File, Download, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
+import type { AssetSnapshot } from "@modalplane/core/types";
+import { request, formatBytes, formatTime } from "../lib/api.ts";
+import { useUser } from "../lib/user.ts";
+import { PageHeading, Empty, ErrorNotice, Loading } from "../components/common.tsx";
+export function Assets() {
+  const user = useUser(); const client = useQueryClient(); const [offset, setOffset] = useState(0); const limit = 25;
+  const query = useQuery({ queryKey: ["assets", user.id, offset], queryFn: () => request<{ items: AssetSnapshot[] }>(`/api/v1/assets?offset=${offset}&limit=${limit}`) });
+  const remove = useMutation({ mutationFn: (id: string) => request(`/api/v1/assets/${id}`, { method: "DELETE" }), onSuccess: () => client.invalidateQueries({ queryKey: ["assets", user.id] }) });
+  return <><PageHeading eyebrow="ASSET LIBRARY" title="内容，都在这里。" detail="管理你的原始文件与生成产物。任务引用中的文件受到删除保护。" />{remove.error && <ErrorNotice error={remove.error} />}<section className="panel table-panel">{query.isPending ? <Loading /> : query.error ? <ErrorNotice error={query.error} /> : !query.data?.items.length ? <Empty title="还没有文件资产" detail="在工作台上传文件，或执行一次任务来生成产物。" action /> : <div className="table-scroll"><table><thead><tr><th>文件名称</th><th>真实格式</th><th>大小</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>{query.data.items.map((asset) => <tr key={asset.id}><td><div className="asset-name"><File size={18} /><strong>{asset.filename}</strong></div></td><td className="muted"><code>{asset.mimeType ?? "尚未验证"}</code></td><td className="nowrap">{formatBytes(asset.byteSize)}</td><td>{({ ready: "可用", pending: "待上传", uploading: "上传中", rejected: "已拒绝" } as Record<string, string>)[asset.status] ?? asset.status}</td><td className="nowrap muted">{formatTime(asset.createdAt)}</td><td><div className="row-actions">{asset.status === "ready" && <Button asChild variant="ghost" size="sm"><a href={`/api/v1/assets/${asset.id}/download`} download aria-label={`下载 ${asset.filename}`}><Download size={15} /></a></Button>}<Button type="button" variant="ghost" size="sm" disabled={remove.isPending || asset.status === "uploading"} aria-label={`删除 ${asset.filename}`} onClick={() => { if (window.confirm(`删除未被任务引用的文件「${asset.filename}」？此操作不可撤销。`)) remove.mutate(asset.id); }}><Trash2 size={15} /></Button></div></td></tr>)}</tbody></table></div>}</section><div className="pagination"><span>第 {offset / limit + 1} 页</span><Button variant="ghost" disabled={!offset} onClick={() => setOffset(offset - limit)}><ChevronLeft size={14} />上一页</Button><Button variant="ghost" disabled={(query.data?.items.length ?? 0) < limit} onClick={() => setOffset(offset + limit)}>下一页<ChevronRight size={14} /></Button></div></>;
+}

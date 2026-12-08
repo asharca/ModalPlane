@@ -1,0 +1,72 @@
+# Local single-host stack. Bindings are loopback-only; this is NOT a hardened production deployment.
+x-app-env: &app-env
+  DATABASE_URL: postgresql://modalplane:${POSTGRES_PASSWORD:?Run pnpm setup:local first}@postgres:5432/modalplane
+  REDIS_URL: redis://redis:6379/0
+  STORAGE_ROOT: /app/.data/assets
+  HOST: 0.0.0.0
+  WEB_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3001}
+  BETTER_AUTH_URL: ${PUBLIC_ORIGIN:-http://localhost:3001}
+  MODELS_CONFIG: /app/config/models.local.json
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: modalplane
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run pnpm setup:local first}
+      POSTGRES_DB: modalplane
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U modalplane -d modalplane"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    image: modalplane:local
+    build: .
+    env_file: .env
+    environment: *app-env
+    command: ["pnpm", "db:migrate"]
+    depends_on:
+      postgres: { condition: service_healthy }
+  api:
+    image: modalplane:local
+    build: .
+    env_file: .env
+    environment:
+      <<: *app-env
+      SERVE_WEB: 'true'
+    ports: ["127.0.0.1:3001:3001"]
+    volumes:
+      - assets-data:/app/.data/assets
+      - ./config/models.local.json:/app/config/models.local.json:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+  worker:
+    image: modalplane:local
+    build: .
+    env_file: .env
+    environment: *app-env
+    command: ["pnpm", "start:worker"]
+    volumes:
+      - assets-data:/app/.data/assets
+      - ./config/models.local.json:/app/config/models.local.json:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+volumes:
+  postgres-data:
+  redis-data:
+  assets-data:

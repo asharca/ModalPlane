@@ -1,0 +1,64 @@
+import { sql } from "drizzle-orm";
+import { bigint, index, integer, jsonb, pgTable, text, timestamp, boolean, uniqueIndex, uuid, check } from "drizzle-orm/pg-core";
+import type { Deployment, NormalizedResult, TaskRequest, TaskStatus } from "@modalplane/core/types";
+const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+
+// Better Auth field names follow its Drizzle adapter contract.
+export const user = pgTable("user", {
+  id: text("id").primaryKey(), name: text("name").notNull(),
+  email: text("email").notNull().unique(), emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"), createdAt: time("created_at").notNull().defaultNow(),
+  updatedAt: time("updated_at").notNull().defaultNow(),
+});
+export const session = pgTable("session", {
+  id: text("id").primaryKey(), token: text("token").notNull().unique(),
+  expiresAt: time("expires_at").notNull(), createdAt: time("created_at").notNull().defaultNow(),
+  updatedAt: time("updated_at").notNull().defaultNow(), ipAddress: text("ip_address"), userAgent: text("user_agent"),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+}, (t) => [index("session_user_idx").on(t.userId)]);
+export const account = pgTable("account", {
+  id: text("id").primaryKey(), accountId: text("account_id").notNull(), providerId: text("provider_id").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"), refreshToken: text("refresh_token"), idToken: text("id_token"),
+  accessTokenExpiresAt: time("access_token_expires_at"), refreshTokenExpiresAt: time("refresh_token_expires_at"),
+  scope: text("scope"), password: text("password"),
+  createdAt: time("created_at").notNull().defaultNow(), updatedAt: time("updated_at").notNull().defaultNow(),
+}, (t) => [index("account_user_idx").on(t.userId), uniqueIndex("account_provider_idx").on(t.providerId, t.accountId)]);
+export const verification = pgTable("verification", {
+  id: text("id").primaryKey(), identifier: text("identifier").notNull(), value: text("value").notNull(),
+  expiresAt: time("expires_at").notNull(), createdAt: time("created_at").notNull().defaultNow(),
+  updatedAt: time("updated_at").notNull().defaultNow(),
+}, (t) => [index("verification_identifier_idx").on(t.identifier)]);
+
+export const assets = pgTable("assets", {
+  id: uuid("id").primaryKey(), ownerId: text("owner_id").notNull().references(() => user.id),
+  filename: text("filename").notNull(), storageKey: text("storage_key").notNull().unique(),
+  mimeType: text("mime_type"), sha256: text("sha256"), byteSize: bigint("byte_size", { mode: "number" }).notNull(),
+  status: text("status").notNull().default("pending"), createdAt: time("created_at").notNull().defaultNow(),
+}, (t) => [index("assets_owner_created_idx").on(t.ownerId, t.createdAt), check("assets_size_positive", sql`${t.byteSize} >= 0`)]);
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey(), ownerId: text("owner_id").notNull().references(() => user.id),
+  idempotencyKey: text("idempotency_key").notNull(), requestHash: text("request_hash").notNull(),
+  title: text("title").notNull(), status: text("status").$type<TaskStatus>().notNull().default("queued"),
+  phase: text("phase").notNull().default("queued"), request: jsonb("request").$type<TaskRequest>().notNull(),
+  deploymentSnapshot: jsonb("deployment_snapshot").$type<Deployment>().notNull(),
+  executionToken: uuid("execution_token"), errorCode: text("error_code"),
+  result: jsonb("result").$type<NormalizedResult>(),
+  createdAt: time("created_at").notNull().defaultNow(), completedAt: time("completed_at"),
+}, (t) => [uniqueIndex("task_user_idempotency_idx").on(t.ownerId, t.idempotencyKey), index("tasks_owner_created_idx").on(t.ownerId, t.createdAt), index("tasks_status_idx").on(t.status), check("tasks_status_valid", sql`${t.status} in ('queued','running','cancel_requested','succeeded','failed','canceled')`)]);
+export const taskAssets = pgTable("task_assets", {
+  id: uuid("id").primaryKey(), taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  assetId: uuid("asset_id").notNull().references(() => assets.id), role: text("role").notNull(), position: integer("position").notNull(),
+}, (t) => [uniqueIndex("task_asset_role_idx").on(t.taskId, t.role, t.position)]);
+export const taskAttempts = pgTable("task_attempts", {
+  id: uuid("id").primaryKey(), taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  startedAt: time("started_at").notNull().defaultNow(), finishedAt: time("finished_at"), errorCode: text("error_code"),
+}, (t) => [index("attempts_task_idx").on(t.taskId)]);
+export const taskEvents = pgTable("task_events", {
+  id: uuid("id").primaryKey(), taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), message: text("message").notNull(), createdAt: time("created_at").notNull().defaultNow(),
+}, (t) => [index("events_task_created_idx").on(t.taskId, t.createdAt)]);
+export const outbox = pgTable("outbox", {
+  taskId: uuid("task_id").primaryKey().references(() => tasks.id, { onDelete: "cascade" }),
+  deliveredAt: time("delivered_at"), createdAt: time("created_at").notNull().defaultNow(),
+});

@@ -1,0 +1,12 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { App } from "./App.tsx";
+import { ApiError } from "./lib/api.ts";
+import "./styles.css";
+const preference = localStorage.getItem("modalplane-theme");
+if (preference) document.documentElement.classList.toggle("dark", preference === "dark");
+const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1 }, mutations: { retry: false } } });
+const root = document.getElementById("root");
+if (!root) throw new Error("Root element missing");
+createRoot(root).render(<StrictMode><QueryClientProvider client={client}><App /></QueryClientProvider></StrictMode>);

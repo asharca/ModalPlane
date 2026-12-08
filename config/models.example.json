@@ -1,0 +1,28 @@
+[
+  {
+    "id": "local-asr",
+    "name": "本地语音转写",
+    "adapter": "compatible.asr",
+    "model": "replace-with-served-model-name",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY",
+    "maxInputBytes": 26214400,
+    "maxTextChars": 4000
+  },
+  {
+    "id": "local-tts",
+    "name": "本地语音生成",
+    "adapter": "compatible.tts",
+    "model": "replace-with-served-model-name",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY",
+    "maxInputBytes": 26214400,
+    "maxTextChars": 4000
+  }
+]

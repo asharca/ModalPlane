@@ -1,0 +1,13 @@
+{
+  "name": "@modalplane/storage",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./local": "./src/local.ts"
+  },
+  "dependencies": {
+    "file-type": "^21.0.0"
+  }
+}

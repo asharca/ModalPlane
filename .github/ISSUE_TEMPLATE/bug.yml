@@ -1,0 +1,17 @@
+name: Bug report
+description: Report a reproducible issue
+title: '[Bug] '
+body:
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Include version, operation and sanitized error code. Never paste keys or private file contents.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true

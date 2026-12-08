@@ -1,0 +1,13 @@
+node_modules/
+.pnpm-store/
+.env
+.env.*
+!.env.example
+config/models.local.json
+.data/
+**/dist/
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+*.log
