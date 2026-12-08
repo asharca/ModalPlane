@@ -1,0 +1,78 @@
+# Coolify deployment (Docker Compose build pack). Coolify's proxy routes the public domain to api:3001;
+# no host ports are published. Set the variables below in Coolify; secrets never live in this file.
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://modalplane:${POSTGRES_PASSWORD:?}@postgres:5432/modalplane
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+  WEB_ORIGIN: ${PUBLIC_ORIGIN:?}
+  BETTER_AUTH_URL: ${PUBLIC_ORIGIN:?}
+  HOST: 0.0.0.0
+  STORAGE_ROOT: /app/.data/assets
+  MODELS_CONFIG: /app/config/models.local.json
+  ALLOW_SIGN_UP: "false"
+  ENABLE_DEMO_ADAPTER: "false"
+  OIDC_ISSUER: ${OIDC_ISSUER:-}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+  OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-SSO}
+x-models: &models
+  type: bind
+  source: ./config/models.local.json
+  target: /app/config/models.local.json
+  read_only: true
+  # Created once by Coolify; edit it under the application's Storages, then restart api and worker.
+  content: |
+    []
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: modalplane
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: modalplane
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U modalplane -d modalplane"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    build: .
+    environment: *app-env
+    command: ["pnpm", "db:migrate"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    exclude_from_hc: true
+  api:
+    build: .
+    environment:
+      <<: *app-env
+      SERVE_WEB: "true"
+    expose: ["3001"]
+    volumes:
+      - assets-data:/app/.data/assets
+      - *models
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+  worker:
+    build: .
+    environment: *app-env
+    command: ["pnpm", "start:worker"]
+    volumes:
+      - assets-data:/app/.data/assets
+      - *models
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+volumes:
+  postgres-data:
+  assets-data:

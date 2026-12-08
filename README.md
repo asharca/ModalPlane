@@ -115,7 +115,17 @@ Docker 构建会执行 typecheck 和 Web build；未通过时不会把失败构�
 
 从旧版本升级：旧格式（`compatible.asr` / `compatible.tts`、`maxInputBytes`、`maxTextChars`）会被拒绝，请按上面的格式改写。`pnpm db:migrate` 会删除 outbox 表，并把仍在执行中的旧任务标记为 `TASK_PROTOCOL_RETIRED`；Redis 已不再使用。
 
-## 4. 验证
+## 4. 单点登录（OIDC）
+
+同时设置 `OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET` 后，登录页出现 SSO 按钮（名称取 `OIDC_PROVIDER_NAME`）。在身份提供方登记机密客户端，回调地址为 `<BETTER_AUTH_URL>/api/auth/callback/sso`，scope 为 `openid profile email`。
+
+身份提供方通常允许任何人注册，所以登录成功不等于有权限：`ALLOW_SIGN_UP=false` 时 SSO 不会自动创建账户。管理员先用 `pnpm user:create` 以同一邮箱创建账户；用户第一次 SSO 登录且 SSO 侧邮箱已验证时，账户与 SSO 的 `sub` 绑定。退出只清除 ModalPlane 会话，不登出 SSO。
+
+## 5. 用 Coolify 部署
+
+使用 Docker Compose 构建方式，Compose 文件选 `compose.coolify.yaml`，把域名绑定到 `api` 服务的 3001 端口。必须设置 `PUBLIC_ORIGIN`（如 `https://mp.example.com`）、`POSTGRES_PASSWORD`、`BETTER_AUTH_SECRET`（≥32 个随机字符），可选 `OIDC_*`。模型配置在应用的 Storages 中编辑 `config/models.local.json`，改后重启 api 与 worker。首个账户在 api 容器中运行 `pnpm user:create`。
+
+## 6. 验证
 
 ```bash
 pnpm test:core        # 无业务依赖的真实核心/文件 I/O 测试
