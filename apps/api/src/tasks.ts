@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray } from "drizzle-orm";
 import type { Database } from "@modalplane/database";
-import { assets, tasks, taskAssets, taskEvents, user, outbox } from "@modalplane/database/schema";
-import { DomainError, validateInputs, parameterSchemas, cancellationTarget } from "@modalplane/core";
+import { assets, tasks, taskAssets, taskEvents, user } from "@modalplane/database/schema";
+import { DomainError, validateInputs, cancellationTarget } from "@modalplane/core";
 import { fingerprint } from "@modalplane/core/server";
 import type { Deployment, Json, TaskRequest, TaskSnapshot } from "@modalplane/core/types";
+import { getDescriptor } from "@modalplane/adapters/descriptors";
 import { getDeployment } from "@modalplane/runtime/catalog";
+import { enqueueTask } from "@modalplane/runtime/queue";
+import type { Boss } from "@modalplane/runtime/queue";
 
 export function serializeTask(task: typeof tasks.$inferSelect): TaskSnapshot {
   return {
@@ -16,7 +19,7 @@ export function serializeTask(task: typeof tasks.$inferSelect): TaskSnapshot {
     createdAt: task.createdAt.toISOString(), completedAt: task.completedAt?.toISOString() ?? null,
   };
 }
-export async function submitTask(db: Database, ownerId: string, key: string, request: TaskRequest, catalog: Map<string, Deployment>, maxActive: number) {
+export async function submitTask(db: Database, boss: Boss, ownerId: string, key: string, request: TaskRequest, catalog: Map<string, Deployment>, maxActive: number) {
   const requestHash = fingerprint(JSON.parse(JSON.stringify({ ownerId, request })) as Json);
   return db.transaction(async (tx) => {
     // Serializes this owner's quota checks, asset deletion and idempotent creation.
@@ -27,7 +30,7 @@ export async function submitTask(db: Database, ownerId: string, key: string, req
       return { task: prior, reused: true };
     }
     const deployment = getDeployment(catalog, request.deploymentId);
-    const parameters = parameterSchemas[deployment.adapter].parse(request.parameters);
+    const parameters = getDescriptor(deployment.adapter).parameters.parse(request.parameters);
     const normalized: TaskRequest = { ...request, parameters: JSON.parse(JSON.stringify(parameters)) };
     const ids = request.inputs.flatMap((input) => input.type === "asset" ? [input.assetId] : []);
     const foundAssets = ids.length ? await tx.select().from(assets).where(and(eq(assets.ownerId, ownerId), inArray(assets.id, ids))) : [];
@@ -36,15 +39,16 @@ export async function submitTask(db: Database, ownerId: string, key: string, req
     if (active.count >= maxActive) throw new DomainError("ACTIVE_TASK_LIMIT", 429);
     const id = randomUUID();
     const first = request.inputs[0];
-    const title = first.type === "text" ? first.text.trim().slice(0, 80) : foundAssets[0].filename;
+    const title = first.type === "text" ? first.text.trim().slice(0, 80) : foundAssets.find((asset) => asset.id === first.assetId)?.filename ?? "";
     const [created] = await tx.insert(tasks).values({ id, ownerId, idempotencyKey: key, requestHash, title, request: normalized, deploymentSnapshot: deployment }).returning();
     if (ids.length) await tx.insert(taskAssets).values(ids.map((assetId, position) => ({ id: randomUUID(), taskId: id, assetId, role: "input", position })));
-    await tx.insert(outbox).values({ taskId: id });
     await tx.insert(taskEvents).values({ id: randomUUID(), taskId: id, kind: "status", message: "queued" });
+    // The job row commits or rolls back with the task row.
+    await enqueueTask(boss, tx, id, { replaySafe: deployment.replaySafe });
     return { task: created, reused: false };
   });
 }
-export async function cancelTask(db: Database, ownerId: string, taskId: string) {
+export async function cancelTask(db: Database, boss: Boss, ownerId: string, taskId: string) {
   return db.transaction(async (tx) => {
     const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId))).for("update");
     if (!task) throw new DomainError("TASK_NOT_FOUND", 404);
@@ -52,6 +56,11 @@ export async function cancelTask(db: Database, ownerId: string, taskId: string) 
     if (status === task.status) return task;
     const [updated] = await tx.update(tasks).set({ status, phase: status, completedAt: status === "canceled" ? new Date() : null }).where(eq(tasks.id, task.id)).returning();
     await tx.insert(taskEvents).values({ id: randomUUID(), taskId: task.id, kind: "status", message: status });
+    // A task waiting on a remote job has no live executor to notice the request; its follow-up job may
+    // be scheduled far ahead. Deliver one now so the worker cancels the remote job and confirms.
+    if (status === "cancel_requested" && task.remoteHandle !== null && task.executionToken === null) {
+      await enqueueTask(boss, tx, task.id, { replaySafe: task.deploymentSnapshot.replaySafe });
+    }
     return updated;
   });
 }

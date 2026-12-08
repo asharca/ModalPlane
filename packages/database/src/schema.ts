@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { bigint, index, integer, jsonb, pgTable, text, timestamp, boolean, uniqueIndex, uuid, check } from "drizzle-orm/pg-core";
-import type { Deployment, NormalizedResult, TaskRequest, TaskStatus } from "@modalplane/core/types";
+import type { Deployment, Json, NormalizedResult, TaskRequest, TaskStatus } from "@modalplane/core/types";
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
 // Better Auth field names follow its Drizzle adapter contract.
@@ -44,6 +44,8 @@ export const tasks = pgTable("tasks", {
   deploymentSnapshot: jsonb("deployment_snapshot").$type<Deployment>().notNull(),
   executionToken: uuid("execution_token"), errorCode: text("error_code"),
   result: jsonb("result").$type<NormalizedResult>(),
+  // Opaque adapter handle of an accepted remote job; set while phase is waiting_remote.
+  remoteHandle: jsonb("remote_handle").$type<Json>(),
   createdAt: time("created_at").notNull().defaultNow(), completedAt: time("completed_at"),
 }, (t) => [uniqueIndex("task_user_idempotency_idx").on(t.ownerId, t.idempotencyKey), index("tasks_owner_created_idx").on(t.ownerId, t.createdAt), index("tasks_status_idx").on(t.status), check("tasks_status_valid", sql`${t.status} in ('queued','running','cancel_requested','succeeded','failed','canceled')`)]);
 export const taskAssets = pgTable("task_assets", {
@@ -58,7 +60,3 @@ export const taskEvents = pgTable("task_events", {
   id: uuid("id").primaryKey(), taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
   kind: text("kind").notNull(), message: text("message").notNull(), createdAt: time("created_at").notNull().defaultNow(),
 }, (t) => [index("events_task_created_idx").on(t.taskId, t.createdAt)]);
-export const outbox = pgTable("outbox", {
-  taskId: uuid("task_id").primaryKey().references(() => tasks.id, { onDelete: "cascade" }),
-  deliveredAt: time("delivered_at"), createdAt: time("created_at").notNull().defaultNow(),
-});

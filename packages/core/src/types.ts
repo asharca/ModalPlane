@@ -1,26 +1,17 @@
-export type Operation =
-  | "system.echo"
-  | "document.parse"
-  | "image.describe"
-  | "audio.transcribe"
-  | "audio.synthesize"
-  | "video.describe"
-  | "image.generate"
-  | "video.generate";
-
-export const operationLabels: Record<Operation, string> = {
-  "system.echo": "链路测试（不调用 AI）",
-  "document.parse": "文档解析",
-  "image.describe": "图片理解",
-  "audio.transcribe": "音频转写",
-  "audio.synthesize": "文字转语音",
-  "video.describe": "视频理解",
-  "image.generate": "图片生成",
-  "video.generate": "视频生成",
-};
+/** Dotted capability id such as `audio.transcribe`. Deployments declare it; code never branches on it. */
+export type Operation = string;
 export type TaskStatus = "queued" | "running" | "cancel_requested" | "succeeded" | "failed" | "canceled";
-export type Input = { type: "text"; text: string } | { type: "asset"; assetId: string };
+export type OutputKind = "text" | "json" | "document" | "image" | "audio" | "video";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+/** One named input a deployment accepts. Limits are the effective ones after configuration narrowing. */
+export type InputSlot =
+  | { name: string; label: string; type: "text"; required: boolean; maxChars: number }
+  | { name: string; label: string; type: "asset"; required: boolean; maxItems: number; mimeTypes: string[]; maxBytes: number };
+
+export type Input =
+  | { slot: string; type: "text"; text: string }
+  | { slot: string; type: "asset"; assetId: string };
 export type TaskRequest = {
   operation: Operation;
   deploymentId: string;
@@ -34,16 +25,14 @@ export type PublicDeployment = {
   model: string;
   revision: string;
   locality: "local" | "external" | "demo";
-  acceptsText: boolean;
-  acceptedMimeTypes: string[];
-  maxInputBytes: number;
-  maxTextChars: number;
+  inputs: InputSlot[];
+  outputs: OutputKind[];
   supportsCancel: boolean;
   parameterSchema: Record<string, unknown>;
 };
 /** Server-only frozen deployment configuration. Do NOT serialize to the browser. */
 export type Deployment = PublicDeployment & {
-  adapter: "demo.echo" | "compatible.asr" | "compatible.tts";
+  adapter: string;
   replaySafe: boolean;
   connection?: { baseUrl: string; apiKeyEnv: string };
 };
@@ -52,7 +41,7 @@ export type AssetSnapshot = {
   byteSize: number; status: string; createdAt: string;
 };
 export type ResultOutput = {
-  kind: "text" | "audio" | "image" | "video" | "json";
+  kind: OutputKind;
   assetId: string; filename: string; mimeType: string; preview?: string;
 };
 export type NormalizedResult = { schemaVersion: 1; outputs: ResultOutput[]; warnings: string[] };
@@ -62,18 +51,32 @@ export type TaskSnapshot = {
   errorCode: string | null; result: NormalizedResult | null;
   createdAt: string; completedAt: string | null; supportsCancel: boolean;
 };
-export type AdapterOutput = {
-  kind: ResultOutput["kind"]; filename: string; mimeType: string; bytes: Uint8Array;
-};
+
+/** Adapter view of one input. Assets are opened as streams; adapters never see storage keys or paths. */
 export type ExecutionInput =
-  | { type: "text"; text: string }
-  | { type: "asset"; assetId: string; path: string; mimeType: string; filename: string };
-export type AdapterContext = { signal: AbortSignal; progress: (phase: string) => Promise<void> };
+  | { slot: string; type: "text"; text: string }
+  | { slot: string; type: "asset"; assetId: string; filename: string; mimeType: string; byteSize: number; open: () => AsyncIterable<Uint8Array> };
+export type AdapterOutput = {
+  kind: OutputKind; filename: string; mimeType: string;
+  body: Uint8Array | AsyncIterable<Uint8Array>;
+};
+export type AdapterContext = {
+  signal: AbortSignal;
+  progress: (phase: string) => Promise<void>;
+  /** Streams one output into private storage. It becomes visible only when the task commits. */
+  emit: (output: AdapterOutput) => Promise<void>;
+};
+/**
+ * `completed`: every output was emitted.
+ * `waiting`: a remote job was accepted; the worker persists `handle` and calls `resume` after `pollAfterSeconds`.
+ */
+export type AdapterStep =
+  | { state: "completed"; warnings: string[] }
+  | { state: "waiting"; handle: Json; pollAfterSeconds: number };
 export interface ModelAdapter {
-  execute(
-    deployment: Deployment,
-    inputs: ExecutionInput[],
-    parameters: Record<string, Json>,
-    context: AdapterContext,
-  ): Promise<{ outputs: AdapterOutput[]; warnings: string[] }>;
+  start(deployment: Deployment, inputs: ExecutionInput[], parameters: Record<string, Json>, context: AdapterContext): Promise<AdapterStep>;
+  /** Continues a persisted remote job. Must be safe to call repeatedly with the same handle. */
+  resume?(deployment: Deployment, handle: Json, context: AdapterContext): Promise<AdapterStep>;
+  /** Best-effort remote cancellation of a persisted remote job. */
+  cancel?(deployment: Deployment, handle: Json): Promise<void>;
 }

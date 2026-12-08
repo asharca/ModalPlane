@@ -99,6 +99,15 @@ label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; font-w
 .dropzone.drag-active { border-color: var(--mp-accent); background: var(--mp-accent-soft); }
 .upload-icon { color: var(--mp-accent); padding: 15px; border: 1px solid var(--mp-line); border-radius: 14px; }
 .divider-label { padding: 18px; text-align: center; font-size: 11px; color: var(--mp-muted); }
+.slot-field { display: flex; flex-direction: column; flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; }
+.slot-field + .slot-field { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--mp-line); }
+.slot-label { display: flex; flex-direction: row; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; font-weight: 500; }
+.slot-label .muted { font-size: 10px; font-weight: 400; }
+.required-mark { color: var(--mp-error); }
+.slot-picks { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.slot-picks li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--mp-line); border-radius: 8px; font-size: 11px; }
+.slot-picks li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.slot-picks li > small { color: var(--mp-muted); font-size: 10px; white-space: nowrap; }
 .empty { padding: 65px 24px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; text-align: center; min-height: 280px; }
 .empty > svg, .empty-mark { color: var(--mp-accent); }
 .empty-mark { font-size: 37px; }
@@ -149,6 +158,9 @@ dd { font-size: 12px; margin: 0; overflow-wrap: anywhere; }
 .model-card dl { border-top: 1px solid var(--mp-line); padding-top: 8px; display: grid; grid-template-columns: auto 1fr; gap: 13px; }
 .model-card dt, .model-card dd { margin: 0; font-size: 11px; }
 .model-card dd { text-align: right; }
+.model-card dd .slot-line { display: block; overflow-wrap: anywhere; }
+.model-card dd .slot-line + .slot-line { margin-top: 6px; }
+.model-card dd .slot-line strong { font-weight: 500; margin-right: 6px; }
 .model-privacy { margin-top: 25px; color: var(--mp-muted); }
 .asset-name { display: flex; gap: 10px; align-items: center; max-width: 300px; }
 .asset-name svg { color: var(--mp-muted); flex-shrink: 0; }

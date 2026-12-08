@@ -2,27 +2,29 @@
   {
     "id": "local-asr",
     "name": "本地语音转写",
-    "adapter": "compatible.asr",
+    "adapter": "openai-compatible.transcription",
     "model": "replace-with-served-model-name",
     "revision": "pin-your-model-revision",
     "locality": "local",
     "enabled": false,
     "baseUrl": "http://127.0.0.1:8000/v1",
     "apiKeyEnv": "COMPATIBLE_API_KEY",
-    "maxInputBytes": 26214400,
-    "maxTextChars": 4000
+    "inputs": {
+      "audio": { "maxBytes": 26214400 }
+    }
   },
   {
     "id": "local-tts",
     "name": "本地语音生成",
-    "adapter": "compatible.tts",
+    "adapter": "openai-compatible.speech",
     "model": "replace-with-served-model-name",
     "revision": "pin-your-model-revision",
     "locality": "local",
     "enabled": false,
     "baseUrl": "http://127.0.0.1:8000/v1",
     "apiKeyEnv": "COMPATIBLE_API_KEY",
-    "maxInputBytes": 26214400,
-    "maxTextChars": 4000
+    "inputs": {
+      "text": { "maxChars": 4000 }
+    }
   }
 ]

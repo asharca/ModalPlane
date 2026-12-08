@@ -1,7 +1,5 @@
 services:
   postgres:
     ports: !override ["127.0.0.1:45432:5432"]
-  redis:
-    ports: !override ["127.0.0.1:46379:6379"]
   api:
     ports: !override ["127.0.0.1:43001:3001"]

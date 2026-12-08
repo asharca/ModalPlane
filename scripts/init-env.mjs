@@ -14,4 +14,4 @@ if (existsSync('.env')) {
 }
 mkdirSync('config', { recursive: true });
 if (!existsSync('config/models.local.json')) copyFileSync('config/models.example.json', 'config/models.local.json');
-console.log('Next: start Postgres + Redis, migrate, then run pnpm user:create.');
+console.log('Next: start Postgres, run pnpm db:migrate, then pnpm user:create.');

@@ -1,30 +1,51 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq, inArray } from "drizzle-orm";
-import { Queue, Worker } from "bullmq";
+import { getAdapter } from "@modalplane/adapters";
+import type { AdapterLookup } from "@modalplane/adapters";
+import type { Deployment, Json, ModelAdapter } from "@modalplane/core/types";
 import { connectDatabase } from "@modalplane/database";
-import { user, tasks, assets, outbox } from "@modalplane/database/schema";
+import { user, tasks, assets } from "@modalplane/database/schema";
 import { envSchema } from "@modalplane/runtime/config";
-import { redisConnection } from "@modalplane/runtime/queue";
+import type { Environment } from "@modalplane/runtime/config";
+import { TASK_QUEUE, createBoss, enqueueTask, ensureQueues, workTasks } from "@modalplane/runtime/queue";
+import type { Boss, TaskJob } from "@modalplane/runtime/queue";
 import { buildCatalog } from "@modalplane/runtime/catalog";
 import { LocalStorage } from "@modalplane/storage";
 import { createApp } from "../../apps/api/src/app.ts";
 import { createAuth } from "../../apps/api/src/auth.ts";
-import { dispatchOutbox } from "../../apps/worker/src/dispatch.ts";
 import { processTask } from "../../apps/worker/src/process-task.ts";
+import type { ProcessDependencies } from "../../apps/worker/src/process-task.ts";
 const databaseUrl = process.env.INTEGRATION_DATABASE_URL;
-const redisUrl = process.env.INTEGRATION_REDIS_URL;
+
+/** Test-only remote adapter: start accepts a remote job, resume collects its result. */
+const remote = { started: 0, resumed: [] as Json[] };
+const remoteAdapter: ModelAdapter = {
+  async start() {
+    remote.started += 1;
+    return { state: "waiting", handle: { remoteId: "remote-1" }, pollAfterSeconds: 600 };
+  },
+  async resume(_deployment, handle, context) {
+    remote.resumed.push(handle);
+    await context.emit({ kind: "text", filename: "remote.txt", mimeType: "text/plain", body: (async function* () { yield new TextEncoder().encode("remote result"); })() });
+    return { state: "completed", warnings: [] };
+  },
+};
+const adapters: AdapterLookup = (id) => id === "test.remote" ? remoteAdapter : getAdapter(id);
 
 describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
   let connection: ReturnType<typeof connectDatabase>;
   let app: ReturnType<typeof createApp>;
   let storage: LocalStorage;
-  let env: ReturnType<typeof envSchema.parse>;
-  let root = ""; let alice = ""; let bob = "";
+  let env: Environment;
+  let boss: Boss;
+  let dependencies: ProcessDependencies;
+  let root = ""; let alice = ""; let bob = ""; let aliceId = "";
   const userIds: string[] = [];
   const origin = "http://localhost:5173";
   const headers = (cookie: string) => ({ "Content-Type": "application/json", Origin: origin, Cookie: cookie });
@@ -33,38 +54,79 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
     if (url.pathname !== "/modalplane_test") throw new Error("Integration tests require a separate database named modalplane_test");
     connection = connectDatabase(databaseUrl!);
     await migrate(connection.db, { migrationsFolder: resolve("packages/database/migrations") });
+    boss = createBoss(databaseUrl!, { migrate: true, supervise: false });
+    await boss.start();
+    await ensureQueues(boss);
+    // Jobs left by an earlier run would be picked up by this run's worker.
+    await boss.deleteQueuedJobs(TASK_QUEUE);
     root = await mkdtemp(join(tmpdir(), "modalplane-integration-"));
     storage = new LocalStorage(root);
-    env = envSchema.parse({ NODE_ENV: "test", WEB_ORIGIN: origin, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: "integration-test-secret-not-for-deployment-1234567890", ALLOW_SIGN_UP: "true", DATABASE_URL: databaseUrl, REDIS_URL: redisUrl ?? "redis://localhost:6379/15", STORAGE_ROOT: root, ENABLE_DEMO_ADAPTER: "true" });
-    app = createApp({ db: connection.db, auth: createAuth(connection.db, env), env, storage, catalog: buildCatalog([], true) });
+    env = envSchema.parse({ NODE_ENV: "test", WEB_ORIGIN: origin, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: "integration-test-secret-not-for-deployment-1234567890", ALLOW_SIGN_UP: "true", DATABASE_URL: databaseUrl, STORAGE_ROOT: root, ENABLE_DEMO_ADAPTER: "true" });
+    dependencies = { db: connection.db, storage, env, boss, adapters };
+    app = createApp({ db: connection.db, auth: createAuth(connection.db, env), env, storage, boss, catalog: buildCatalog([], true) });
     async function signup(name: string) {
       const response = await app.request("/api/auth/sign-up/email", { method: "POST", headers: headers(""), body: JSON.stringify({ email: `${name}-${randomUUID()}@example.test`, name, password: "test-password-very-long-123" }) });
       expect(response.status).toBe(200);
       const data = await response.json(); userIds.push(data.user.id);
-      return response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+      return { id: data.user.id as string, cookie: response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ") };
     }
-    alice = await signup("alice"); bob = await signup("bob");
+    const first = await signup("alice"); alice = first.cookie; aliceId = first.id;
+    bob = (await signup("bob")).cookie;
   });
   afterAll(async () => {
+    await boss?.stop();
     if (connection) {
       if (userIds.length) { await connection.db.delete(tasks).where(inArray(tasks.ownerId, userIds)); await connection.db.delete(assets).where(inArray(assets.ownerId, userIds)); await connection.db.delete(user).where(inArray(user.id, userIds)); }
       await connection.pool.end();
     }
     if (root) await rm(root, { recursive: true, force: true });
   });
-  const create = (text: string, key = randomUUID()) => app.request("/api/v1/tasks", { method: "POST", headers: { ...headers(alice), "Idempotency-Key": key }, body: JSON.stringify({ operation: "system.echo", deploymentId: "demo-echo", inputs: [{ type: "text", text }], parameters: { delayMs: 0 } }) });
+  const create = (text: string, key = randomUUID()) => app.request("/api/v1/tasks", { method: "POST", headers: { ...headers(alice), "Idempotency-Key": key }, body: JSON.stringify({ operation: "system.echo", deploymentId: "demo-echo", inputs: [{ slot: "text", type: "text", text }], parameters: { delayMs: 0 } }) });
+  const jobsFor = (taskId: string) => boss.findJobs(TASK_QUEUE, { data: { taskId } });
+  const job = (taskId: string, retryCount = 0): TaskJob => ({ id: randomUUID(), data: { taskId }, retryCount, retryLimit: 1, signal: new AbortController().signal });
+  const read = async (taskId: string) => (await connection.db.select().from(tasks).where(eq(tasks.id, taskId)))[0];
+  /** Inserts a task for the test-only remote adapter, bypassing the API catalog. */
+  async function insertRemoteTask(values: Partial<typeof tasks.$inferInsert> = {}) {
+    const id = randomUUID();
+    const deploymentSnapshot: Deployment = {
+      id: "test-remote", name: "Remote test", operation: "test.remote", model: "fake", revision: "1", locality: "demo",
+      inputs: [{ name: "text", label: "文本", type: "text", required: true, maxChars: 100 }], outputs: ["text"],
+      supportsCancel: false, parameterSchema: {}, adapter: "test.remote", replaySafe: false,
+    };
+    await connection.db.insert(tasks).values({
+      id, ownerId: aliceId, idempotencyKey: randomUUID(), requestHash: "test", title: "remote", deploymentSnapshot,
+      request: { operation: "test.remote", deploymentId: "test-remote", inputs: [{ slot: "text", type: "text", text: "remote" }], parameters: {} },
+      ...values,
+    });
+    return id;
+  }
+
   it("rejects unauthenticated requests", async () => expect((await app.request("/api/v1/tasks")).status).toBe(401));
   it("rejects a cross-origin cookie-authenticated mutation", async () => {
     const response = await app.request("/api/v1/tasks", { method: "POST", headers: { ...headers(alice), Origin: "https://other.example" }, body: "{}" });
     expect(response.status).toBe(403);
   });
-  it("atomically writes an outbox record and deduplicates a request", async () => {
+  it("rejects inputs for a slot the deployment does not have", async () => {
+    const response = await app.request("/api/v1/tasks", { method: "POST", headers: { ...headers(alice), "Idempotency-Key": randomUUID() }, body: JSON.stringify({ operation: "system.echo", deploymentId: "demo-echo", inputs: [{ slot: "audio", type: "text", text: "x" }], parameters: {} }) });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe("INPUT_SLOT_UNKNOWN");
+  });
+  it("enqueues exactly one job with the task and deduplicates a request", async () => {
     const key = randomUUID(); const firstResponse = await create("same-request", key); expect(firstResponse.status).toBe(202);
     const first = await firstResponse.json();
-    const [event] = await connection.db.select().from(outbox).where(eq(outbox.taskId, first.task.id)); expect(event.deliveredAt).toBeNull();
+    expect(await jobsFor(first.task.id)).toHaveLength(1);
     const repeat = await create("same-request", key); expect(repeat.status).toBe(200); expect((await repeat.json()).task.id).toBe(first.task.id);
     expect((await create("changed-request", key)).status).toBe(409);
+    expect(await jobsFor(first.task.id)).toHaveLength(1);
     expect((await app.request(`/api/v1/tasks/${first.task.id}`, { headers: headers(bob) })).status).toBe(404);
+  });
+  it("rolls the job back with its transaction", async () => {
+    const taskId = randomUUID();
+    await expect(connection.db.transaction(async (tx) => {
+      await enqueueTask(boss, tx, taskId, { replaySafe: false });
+      throw new Error("rollback");
+    })).rejects.toThrow("rollback");
+    expect(await jobsFor(taskId)).toHaveLength(0);
   });
   it("uploads a bounded file, verifies MIME and isolates downloads", async () => {
     const bytes = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n";
@@ -82,25 +144,51 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
     const response = await app.request(`/api/v1/tasks/${created.task.id}/cancel`, { method: "POST", headers: headers(alice) });
     expect((await response.json()).status).toBe("canceled");
   });
-  it.skipIf(!redisUrl)("delivers through Redis/BullMQ and persists downloadable output", async () => {
-    const queueName = `modalplane-test-${randomUUID()}`;
-    const queue = new Queue(queueName, { connection: { ...redisConnection(redisUrl!), maxRetriesPerRequest: 1 } });
-    const worker = new Worker(queueName, (job) => processTask(job, connection.db, storage, env), { connection: { ...redisConnection(redisUrl!), maxRetriesPerRequest: null } });
+  it("persists the remote handle and waiting phase, then a later job resumes it", async () => {
+    const taskId = await insertRemoteTask();
+    await processTask(job(taskId), dependencies);
+    const waiting = await read(taskId);
+    expect(waiting).toMatchObject({ status: "running", phase: "waiting_remote", remoteHandle: { remoteId: "remote-1" }, executionToken: null });
+    const followUps = await jobsFor(taskId);
+    expect(followUps).toHaveLength(1);
+    expect(followUps[0].startAfter.getTime()).toBeGreaterThan(Date.now());
+    await processTask(job(taskId), dependencies);
+    const done = await read(taskId);
+    expect(done.status).toBe("succeeded");
+    expect(done.result?.outputs[0].preview).toBe("remote result");
+    expect(remote.started).toBe(1);
+    expect(remote.resumed).toEqual([{ remoteId: "remote-1" }]);
+  });
+  it("resumes a persisted remote job after a worker crash instead of failing it", async () => {
+    const taskId = await insertRemoteTask({ status: "running", phase: "calling_model", executionToken: randomUUID(), remoteHandle: { remoteId: "remote-2" } });
+    await processTask(job(taskId, 1), dependencies);
+    expect((await read(taskId)).status).toBe("succeeded");
+    expect(remote.resumed.at(-1)).toEqual({ remoteId: "remote-2" });
+  });
+  it("fails a crashed non-replayable execution without a handle as uncertain", async () => {
+    const taskId = await insertRemoteTask({ status: "running", phase: "calling_model", executionToken: randomUUID() });
+    const started = remote.started;
+    await processTask(job(taskId, 1), dependencies);
+    expect(await read(taskId)).toMatchObject({ status: "failed", errorCode: "PROVIDER_EXECUTION_UNCERTAIN" });
+    expect(remote.started).toBe(started);
+  });
+  it("runs echo through a pg-boss worker and persists downloadable output", async () => {
+    const created = await (await create("integration-echo")).json();
+    const finished = new EventEmitter();
+    const processed = once(finished, "processed");
+    // Registered after the commit, so the worker can only find the job through pg-boss.
+    const workerId = await workTasks(boss, 1, async (delivered) => {
+      try { await processTask(delivered, dependencies); }
+      finally { if (delivered.data.taskId === created.task.id) finished.emit("processed"); }
+    });
     try {
-      await worker.waitUntilReady();
-      const created = await (await create("integration-echo")).json();
-      await dispatchOutbox(connection.db, queue);
-      let current;
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const response = await app.request(`/api/v1/tasks/${created.task.id}`, { headers: headers(alice) });
-        current = await response.json(); if (current.status === "succeeded" || current.status === "failed") break;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      await processed;
+      const current = await (await app.request(`/api/v1/tasks/${created.task.id}`, { headers: headers(alice) })).json();
       expect(current.status).toBe("succeeded");
       const output = current.result.outputs[0];
       const download = await app.request(`/api/v1/assets/${output.assetId}/download`, { headers: headers(alice) });
       expect(await download.text()).toContain("integration-echo");
       expect(current.result.warnings.join(" ")).toContain("不调用任何模型");
-    } finally { await worker.close(); await queue.obliterate({ force: true }); await queue.close(); }
+    } finally { await boss.offWork(TASK_QUEUE, { id: workerId }); }
   });
 });

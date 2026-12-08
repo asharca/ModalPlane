@@ -21,7 +21,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "db:migrate": "tsx packages/database/src/migrate.ts",
+    "db:migrate": "tsx scripts/migrate.ts",
     "user:create": "tsx scripts/create-user.ts",
     "verify": "pnpm typecheck && pnpm test && pnpm build",
     "db:new-migration": "drizzle-kit generate --custom",
@@ -29,30 +29,29 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.2.4",
+    "@tailwindcss/vite": "^4.1.13",
     "@types/node": "^24",
     "@types/pg": "^8.15.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^9.2.1",
     "drizzle-kit": "^0.31.4",
     "tsx": "^4.20.5",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.9",
-    "@vitejs/plugin-react": "^6.0.3",
     "vite": "^8.2.2",
-    "@tailwindcss/vite": "^4.1.13",
-    "bullmq": "^5.58.5"
+    "vitest": "^4.1.9"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.5",
+    "@modalplane/adapters": "workspace:*",
     "@modalplane/core": "workspace:*",
     "@modalplane/database": "workspace:*",
     "@modalplane/runtime": "workspace:*",
     "@modalplane/storage": "workspace:*",
-    "@modalplane/adapters": "workspace:*",
+    "better-auth": "1.7.5",
     "dotenv": "^17.2.2",
     "drizzle-orm": "^0.45.2",
-    "pg": "^8.16.3",
-    "better-auth": "1.7.5",
-    "@better-auth/drizzle-adapter": "1.7.5"
+    "pg": "^8.23.1"
   }
 }

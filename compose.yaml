@@ -1,7 +1,6 @@
 # Local single-host stack. Bindings are loopback-only; this is NOT a hardened production deployment.
 x-app-env: &app-env
   DATABASE_URL: postgresql://modalplane:${POSTGRES_PASSWORD:?Run pnpm setup:local first}@postgres:5432/modalplane
-  REDIS_URL: redis://redis:6379/0
   STORAGE_ROOT: /app/.data/assets
   HOST: 0.0.0.0
   WEB_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3001}
@@ -18,16 +17,6 @@ services:
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U modalplane -d modalplane"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-  redis:
-    image: redis:7.4-alpine
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
-    ports: ["127.0.0.1:6379:6379"]
-    volumes: ["redis-data:/data"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -64,9 +53,7 @@ services:
       - ./config/models.local.json:/app/config/models.local.json:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
-      redis: { condition: service_healthy }
     restart: unless-stopped
 volumes:
   postgres-data:
-  redis-data:
   assets-data:

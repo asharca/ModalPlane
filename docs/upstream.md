@@ -11,7 +11,7 @@
 - Better Auth Drizzle 适配器： https://better-auth.com/docs/adapters/drizzle
 - Better Auth 数据库模型： https://better-auth.com/docs/concepts/database
 - Drizzle PostgreSQL： https://orm.drizzle.team/docs/get-started-postgresql
-- BullMQ 连接与幂等： https://docs.bullmq.io/guide/connections 与 https://docs.bullmq.io/patterns/idempotent-jobs
+- pg-boss（PostgreSQL 任务队列）： https://pgboss.io 与 https://github.com/timgit/pg-boss ；队列选项按已安装的 pg-boss 12.41 类型声明核对。
 - TanStack Query： https://tanstack.com/query/latest/docs/framework/react/overview
 - 官方 JS SDK： https://github.com/openai/openai-node
 

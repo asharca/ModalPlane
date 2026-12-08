@@ -5,7 +5,7 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   HOST: z.string().default("127.0.0.1"), PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   WEB_ORIGIN: z.url(), BETTER_AUTH_URL: z.url(), BETTER_AUTH_SECRET: z.string().min(32),
-  ALLOW_SIGN_UP: booleanEnv.default(false), DATABASE_URL: z.string().startsWith("postgres"), REDIS_URL: z.url(),
+  ALLOW_SIGN_UP: booleanEnv.default(false), DATABASE_URL: z.string().startsWith("postgres"),
   STORAGE_ROOT: z.string().default(".data/assets"),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().max(1024 ** 3).default(100 * 1024 ** 2),
   MAX_ACTIVE_TASKS_PER_USER: z.coerce.number().int().min(1).max(100).default(6),

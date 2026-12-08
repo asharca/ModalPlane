@@ -3,12 +3,11 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@modalplane/adapters": "workspace:*",
     "@modalplane/core": "workspace:*",
     "@modalplane/database": "workspace:*",
     "@modalplane/runtime": "workspace:*",
     "@modalplane/storage": "workspace:*",
-    "@modalplane/adapters": "workspace:*",
-    "bullmq": "^5.58.5",
     "drizzle-orm": "^0.45.2"
   }
 }

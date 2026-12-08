@@ -13,16 +13,17 @@ import type { Database } from "@modalplane/database";
 import { assets, tasks, taskEvents, taskAssets, user } from "@modalplane/database/schema";
 import type { Environment } from "@modalplane/runtime/config";
 import { publicDeployment } from "@modalplane/runtime/catalog";
+import type { Boss } from "@modalplane/runtime/queue";
 import { LocalStorage, StorageError, detectAllowedMime } from "@modalplane/storage";
 import type { Auth } from "./auth.ts";
 import { submitTask, cancelTask, serializeTask } from "./tasks.ts";
 
-type Dependencies = { db: Database; auth: Auth; env: Environment; storage: LocalStorage; catalog: Map<string, Deployment> };
+type Dependencies = { db: Database; auth: Auth; env: Environment; storage: LocalStorage; catalog: Map<string, Deployment>; boss: Boss };
 const pageSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(100_000).default(0) });
 function assetDto(asset: typeof assets.$inferSelect): AssetSnapshot {
   return { id: asset.id, filename: asset.filename, mimeType: asset.mimeType, byteSize: asset.byteSize, status: asset.status, createdAt: asset.createdAt.toISOString() };
 }
-export function createApp({ db, auth, env, storage, catalog }: Dependencies) {
+export function createApp({ db, auth, env, storage, catalog, boss }: Dependencies) {
   const app = new Hono<{ Variables: { ownerId: string } }>();
   app.use("*", secureHeaders());
   app.use("/api/*", cors({ origin: env.WEB_ORIGIN, credentials: true, allowHeaders: ["Content-Type", "Idempotency-Key"], allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"] }));
@@ -47,7 +48,7 @@ export function createApp({ db, auth, env, storage, catalog }: Dependencies) {
   app.post("/api/v1/tasks", bodyLimit({ maxSize: 128 * 1024 }), async (c) => {
     const key = z.string().regex(/^[A-Za-z0-9_-]{16,100}$/).parse(c.req.header("Idempotency-Key"));
     const request = createTaskSchema.parse(await c.req.json()) as TaskRequest;
-    const result = await submitTask(db, c.get("ownerId"), key, request, catalog, env.MAX_ACTIVE_TASKS_PER_USER);
+    const result = await submitTask(db, boss, c.get("ownerId"), key, request, catalog, env.MAX_ACTIVE_TASKS_PER_USER);
     return c.json({ task: serializeTask(result.task), reused: result.reused }, result.reused ? 200 : 202);
   });
   app.get("/api/v1/tasks/:id", async (c) => {
@@ -56,7 +57,7 @@ export function createApp({ db, auth, env, storage, catalog }: Dependencies) {
     if (!task) throw new DomainError("TASK_NOT_FOUND", 404);
     return c.json(serializeTask(task));
   });
-  app.post("/api/v1/tasks/:id/cancel", async (c) => c.json(serializeTask(await cancelTask(db, c.get("ownerId"), z.uuid().parse(c.req.param("id"))))));
+  app.post("/api/v1/tasks/:id/cancel", async (c) => c.json(serializeTask(await cancelTask(db, boss, c.get("ownerId"), z.uuid().parse(c.req.param("id"))))));
   app.get("/api/v1/tasks/:id/events", async (c) => {
     const id = z.uuid().parse(c.req.param("id"));
     const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, id), eq(tasks.ownerId, c.get("ownerId"))));
