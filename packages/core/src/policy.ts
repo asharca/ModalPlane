@@ -4,14 +4,19 @@ export class DomainError extends Error {
   code: string;
   status: number;
   constructor(code: string, status = 400) {
-    super(code); this.name = "DomainError"; this.code = code; this.status = status;
+    super(code);
+    this.name = "DomainError";
+    this.code = code;
+    this.status = status;
   }
 }
 const edges: Record<TaskStatus, readonly TaskStatus[]> = {
   queued: ["running", "canceled"],
   running: ["succeeded", "failed", "cancel_requested", "queued"],
   cancel_requested: ["canceled", "failed"],
-  succeeded: [], failed: [], canceled: [],
+  succeeded: [],
+  failed: [],
+  canceled: [],
 };
 export const isTerminal = (status: TaskStatus) => edges[status].length === 0;
 export const mayTransition = (from: TaskStatus, to: TaskStatus) => edges[from].includes(to);
@@ -22,7 +27,11 @@ export function cancellationTarget(status: TaskStatus, supportsCancel: boolean):
   throw new DomainError("CANCEL_NOT_SUPPORTED", 409);
 }
 export function validateFilename(filename: string) {
-  if (!filename || filename.length > 180 || /[\/\\\x00-\x1f\x7f]/u.test(filename) || filename === "." || filename === "..") {
+  const hasBadChar = Array.from(filename).some((ch) => {
+    const code = ch.charCodeAt(0);
+    return ch === "/" || ch === "\\" || code < 32 || code === 127;
+  });
+  if (!filename || filename.length > 180 || hasBadChar || filename === "." || filename === "..") {
     throw new DomainError("INVALID_FILENAME");
   }
   return filename;
@@ -40,8 +49,16 @@ export function assertOwnedReadyAsset(
  * times only when it is an asset slot with maxItems > 1; text slots hold at most one value.
  */
 export function validateInputs(
-  deployment: Deployment, operation: Operation, inputs: Input[],
-  assets: { id: string; ownerId: string; status: string; mimeType: string | null; byteSize: number }[],
+  deployment: Deployment,
+  operation: Operation,
+  inputs: Input[],
+  assets: {
+    id: string;
+    ownerId: string;
+    status: string;
+    mimeType: string | null;
+    byteSize: number;
+  }[],
   userId: string,
 ) {
   if (deployment.operation !== operation) throw new DomainError("OPERATION_NOT_SUPPORTED");
@@ -54,14 +71,16 @@ export function validateInputs(
     if (slot.type === "text") {
       if (input.type !== "text") throw new DomainError("INPUT_TYPE_MISMATCH");
       if (count > 1) throw new DomainError("TOO_MANY_INPUTS");
-      if (!input.text.trim() || input.text.length > slot.maxChars) throw new DomainError("TEXT_LIMIT_EXCEEDED");
+      if (!input.text.trim() || input.text.length > slot.maxChars)
+        throw new DomainError("TEXT_LIMIT_EXCEEDED");
       continue;
     }
     if (input.type !== "asset") throw new DomainError("INPUT_TYPE_MISMATCH");
     if (count > slot.maxItems) throw new DomainError("TOO_MANY_INPUTS");
     const asset = assets.find((item) => item.id === input.assetId);
     assertOwnedReadyAsset(asset, userId);
-    if (!asset || !slot.mimeTypes.includes(asset.mimeType ?? "")) throw new DomainError("FILE_TYPE_NOT_SUPPORTED");
+    if (!asset || !slot.mimeTypes.includes(asset.mimeType ?? ""))
+      throw new DomainError("FILE_TYPE_NOT_SUPPORTED");
     if (asset.byteSize > slot.maxBytes) throw new DomainError("MODEL_FILE_LIMIT_EXCEEDED");
   }
   for (const slot of deployment.inputs) {

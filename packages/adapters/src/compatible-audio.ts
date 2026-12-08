@@ -1,88 +1,132 @@
-import OpenAI, { toFile } from "openai";
-import type { Deployment, ModelAdapter } from "@modalplane/core/types";
+import type { ModelAdapter } from "@modalplane/core/types";
+import { toFile } from "openai";
 import { ProviderError } from "./errors.ts";
-
-function createClient(deployment: Deployment) {
-  if (!deployment.connection) throw new ProviderError("PROVIDER_NOT_CONFIGURED");
-  const key = process.env[deployment.connection.apiKeyEnv];
-  if (!key && deployment.locality === "external") throw new ProviderError("PROVIDER_CREDENTIAL_MISSING");
-  return new OpenAI({
-    baseURL: deployment.connection.baseUrl,
-    apiKey: key || "local-no-key", maxRetries: 0, timeout: 10 * 60 * 1000,
-    // Do not follow a redirect with service credentials.
-    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
-  });
-}
-function providerFailure(error: unknown) {
-  if (error instanceof ProviderError) return error;
-  if (error instanceof OpenAI.APIError && error.status && error.status < 500) return new ProviderError("PROVIDER_REJECTED_REQUEST");
-  // A timeout or broken response does not prove the remote service stopped. Never auto-resubmit paid work.
-  return new ProviderError("PROVIDER_EXECUTION_UNCERTAIN");
-}
+import { createOpenAIClient, mapProviderFailure } from "./http.ts";
 
 export const transcriptionAdapter: ModelAdapter = {
   async start(deployment, inputs, parameters, context) {
     const input = inputs.find((item) => item.slot === "audio");
-    if (!input || input.type !== "asset") throw new ProviderError("INVALID_ADAPTER_INPUT");
-    const client = createClient(deployment);
+    if (input?.type !== "asset") throw new ProviderError("INVALID_ADAPTER_INPUT");
+    const promptInput = inputs.find((item) => item.slot === "prompt");
+    if (promptInput && promptInput.type !== "text")
+      throw new ProviderError("INVALID_ADAPTER_INPUT");
+    const client = createOpenAIClient(deployment, context);
     // The SDK multipart helper collects the stream into a File before sending; the original name
     // carries the extension because internal storage keys have none.
     const file = await toFile(input.open(), input.filename, { type: input.mimeType });
     await context.progress("calling_model");
     let text: unknown;
     try {
-      const response = await client.audio.transcriptions.create({
-        file, model: deployment.model, response_format: "json",
-        ...(typeof parameters.language === "string" ? { language: parameters.language } : {}),
-      }, { signal: context.signal });
+      const response = await client.audio.transcriptions.create(
+        {
+          file,
+          model: deployment.model,
+          response_format: "json",
+          ...(typeof parameters.language === "string" ? { language: parameters.language } : {}),
+          ...(promptInput ? { prompt: promptInput.text } : {}),
+        },
+        { signal: context.signal },
+      );
       text = response.text;
-    } catch (error) { throw providerFailure(error); }
-    if (typeof text !== "string" || text.length > 1_000_000) throw new ProviderError("INVALID_PROVIDER_OUTPUT");
-    await context.emit({ kind: "text", filename: "transcript.txt", mimeType: "text/plain", body: new TextEncoder().encode(text) });
-    return { state: "completed", warnings: ["此适配器只保证纯文本转写，不声明字幕时间戳或说话人分离能力。"] };
+    } catch (error) {
+      throw mapProviderFailure(error);
+    }
+    if (typeof text !== "string" || text.length > 1_000_000)
+      throw new ProviderError("INVALID_PROVIDER_OUTPUT");
+    await context.emit({
+      kind: "text",
+      filename: "transcript.txt",
+      mimeType: "text/plain",
+      body: new TextEncoder().encode(text),
+    });
+    return {
+      state: "completed",
+      warnings: ["此适配器只保证纯文本转写，不声明字幕时间戳或说话人分离能力。"],
+    };
   },
 };
 
 export const speechAdapter: ModelAdapter = {
   async start(deployment, inputs, parameters, context) {
     const input = inputs.find((item) => item.slot === "text");
-    if (!input || input.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
-    const client = createClient(deployment);
+    if (input?.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
+    const format = parameters.format === "mp3" ? "mp3" : "wav";
+    const client = createOpenAIClient(deployment, context);
     await context.progress("calling_model");
     let body: ReadableStream<Uint8Array> | null;
     try {
-      const response = await client.audio.speech.create({
-        model: deployment.model, input: input.text, voice: String(parameters.voice ?? "alloy"),
-        speed: Number(parameters.speed ?? 1), response_format: "wav",
-      }, { signal: context.signal });
+      const response = await client.audio.speech.create(
+        {
+          model: deployment.model,
+          input: input.text,
+          voice: String(parameters.voice ?? "alloy"),
+          speed: Number(parameters.speed ?? 1),
+          response_format: format,
+        },
+        { signal: context.signal },
+      );
       body = response.body;
-    } catch (error) { throw providerFailure(error); }
+    } catch (error) {
+      throw mapProviderFailure(error);
+    }
     if (!body) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
-    await context.emit({ kind: "audio", filename: "speech.wav", mimeType: "audio/wav", body: verifiedWav(body) });
+    await context.emit({
+      kind: "audio",
+      filename: format === "mp3" ? "speech.mp3" : "speech.wav",
+      mimeType: format === "mp3" ? "audio/mpeg" : "audio/wav",
+      body: verifiedAudio(body, format),
+    });
     return { state: "completed", warnings: [] };
   },
 };
 
-/** Passes provider audio through to storage, holding back only the 12 bytes needed to check the RIFF/WAVE header. */
-async function* verifiedWav(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+function matchesAudioHeader(header: Buffer, format: "wav" | "mp3"): boolean {
+  if (format === "wav") {
+    return (
+      header.byteLength >= 12 &&
+      header.toString("ascii", 0, 4) === "RIFF" &&
+      header.toString("ascii", 8, 12) === "WAVE"
+    );
+  }
+  if (header.byteLength < 3) return false;
+  if (header.toString("ascii", 0, 3) === "ID3") return true;
+  return header[0] === 0xff && (header[1] & 0xe0) === 0xe0;
+}
+
+/** Passes provider audio through to storage, holding back only the leading header bytes to verify format. */
+async function* verifiedAudio(
+  body: ReadableStream<Uint8Array>,
+  format: "wav" | "mp3",
+): AsyncGenerator<Uint8Array> {
   const reader = body.getReader();
+  const minBytes = format === "wav" ? 12 : 3;
+  const errCode = format === "wav" ? "PROVIDER_DID_NOT_RETURN_WAV" : "PROVIDER_DID_NOT_RETURN_MP3";
   let finished = false;
   let header: Buffer | null = Buffer.alloc(0);
   try {
     while (true) {
       let chunk: ReadableStreamReadResult<Uint8Array>;
-      try { chunk = await reader.read(); } catch (error) { throw providerFailure(error); }
-      if (chunk.done) { finished = true; break; }
-      if (!header) { yield chunk.value; continue; }
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        throw mapProviderFailure(error);
+      }
+      if (chunk.done) {
+        finished = true;
+        break;
+      }
+      if (!header) {
+        yield chunk.value;
+        continue;
+      }
       header = Buffer.concat([header, chunk.value]);
-      if (header.byteLength < 12) continue;
-      if (header.toString("ascii", 0, 4) !== "RIFF" || header.toString("ascii", 8, 12) !== "WAVE") throw new ProviderError("PROVIDER_DID_NOT_RETURN_WAV");
+      if (header.byteLength < minBytes) continue;
+      if (!matchesAudioHeader(header, format)) throw new ProviderError(errCode);
       yield header;
       header = null;
     }
-    if (header) throw new ProviderError("PROVIDER_DID_NOT_RETURN_WAV");
+    if (header) throw new ProviderError(errCode);
   } finally {
-    // Storage may stop reading early (size limit, cancellation); release the provider connection.
     if (!finished) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

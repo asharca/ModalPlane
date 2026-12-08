@@ -23,6 +23,7 @@
     "format": "biome check --write .",
     "db:migrate": "tsx scripts/migrate.ts",
     "user:create": "tsx scripts/create-user.ts",
+    "user:promote": "tsx scripts/promote-admin.ts",
     "verify": "pnpm typecheck && pnpm test && pnpm build",
     "db:new-migration": "drizzle-kit generate --custom",
     "setup:local": "node scripts/init-env.mjs"

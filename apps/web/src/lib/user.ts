@@ -1,8 +1,10 @@
+import type { CurrentUserSnapshot } from "@modalplane/core/types";
 import { createContext, useContext } from "react";
-export type CurrentUser = { id: string; name: string; email: string };
-export const UserContext = createContext<CurrentUser | null>(null);
-export function useUser() {
-  const user = useContext(UserContext);
-  if (!user) throw new Error("User context missing");
-  return user;
+
+export const UserContext = createContext<CurrentUserSnapshot | null>(null);
+
+export function useUser(): CurrentUserSnapshot {
+  const value = useContext(UserContext);
+  if (!value) throw new Error("UserContext missing");
+  return value;
 }

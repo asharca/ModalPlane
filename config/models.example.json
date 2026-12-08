@@ -1,5 +1,44 @@
 [
   {
+    "id": "local-chat",
+    "name": "通用文本模型",
+    "adapter": "openai-compatible.chat",
+    "model": "replace-with-served-model-name",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY",
+    "inputs": {
+      "text": { "maxChars": 32000 }
+    }
+  },
+  {
+    "id": "local-mineru",
+    "name": "MinerU 文档解析",
+    "adapter": "mineru.v2",
+    "model": "hybrid-auto-engine",
+    "revision": "mineru-3.x",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8001",
+    "apiKeyEnv": "MINERU_API_KEY",
+    "inputs": {
+      "document": { "maxBytes": 104857600 }
+    }
+  },
+  {
+    "id": "local-vision",
+    "name": "图像理解 VLM",
+    "adapter": "openai-compatible.vision",
+    "model": "replace-with-vision-model",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY"
+  },
+  {
     "id": "local-asr",
     "name": "本地语音转写",
     "adapter": "openai-compatible.transcription",
@@ -14,6 +53,17 @@
     }
   },
   {
+    "id": "local-audio-chat",
+    "name": "本地音频理解",
+    "adapter": "openai-compatible.audio-chat",
+    "model": "replace-with-audio-chat-model",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY"
+  },
+  {
     "id": "local-tts",
     "name": "本地语音生成",
     "adapter": "openai-compatible.speech",
@@ -26,5 +76,38 @@
     "inputs": {
       "text": { "maxChars": 4000 }
     }
+  },
+  {
+    "id": "local-image-gen",
+    "name": "图像生成模型",
+    "adapter": "openai-compatible.image-generate",
+    "model": "replace-with-image-model",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY"
+  },
+  {
+    "id": "local-video-frames",
+    "name": "视频抽帧理解",
+    "adapter": "openai-compatible.video-frames",
+    "model": "replace-with-vision-model",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY"
+  },
+  {
+    "id": "local-video-gen",
+    "name": "视频生成模型",
+    "adapter": "openai-compatible.video-generate",
+    "model": "replace-with-video-model",
+    "revision": "pin-your-model-revision",
+    "locality": "local",
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8000/v1",
+    "apiKeyEnv": "COMPATIBLE_API_KEY"
   }
 ]
