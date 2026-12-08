@@ -3,7 +3,7 @@
 **多模态内容理解与生成工作台。** 输入文字或文件，选择平台已启用的模型，执行任务并保存可复用产物。
 
 > 当前为 `0.1.0-alpha.1` 开发基础版，不是完整上线版本。
-> 已有实现与未验证部分见 [验证记录](docs/verification.md)。**本交付没有创建 GitHub 远端仓库，也没有宣称 CI 已通过。**
+> 已有实现与未验证部分见 [验证记录](docs/verification.md)。
 
 ## 已写入的实现
 
@@ -33,19 +33,7 @@
 
 API 和 Worker 首版统一以 Node 24 运行，减少跨运行时验证面；Hono 与核心协议没有绑定 Bun 特有接口。这是对原方案的一个明确收敛，而不是重写业务逻辑为另一门语言。
 
-## 1. 创建 GitHub 私有仓库
-
-在已登录 `asharca` 的本机 GitHub CLI 环境中：
-
-```bash
-bash scripts/publish-github.sh
-```
-
-脚本创建 **`asharca/ModalPlane` 私有仓库**并推送当前分支；遇到已存在仓库、错误账户、现有 origin 或未提交修改会停止，不覆盖，也不 force push。
-
-本交付环境没有可用的“新建仓库”连接操作，脚本未在你的 GitHub 账户上执行。
-
-## 2. 本机开发
+## 1. 本机开发
 
 前提：Node 24、pnpm 10.32.1、Docker Compose。首次安装需要可访问 npm registry。
 
@@ -69,7 +57,7 @@ pnpm dev
 
 **依赖锁说明：** 交付时 npm DNS 不可达，无法生成真实 `pnpm-lock.yaml`。首次 `node scripts/install.mjs` 会解析依赖并生成锁文件；请审查并提交。锁文件存在后脚本始终使用 frozen 安装。不要用宽松 peer 检查掩盖 `@asharca/ui` 与 assistant-ui 的版本冲突。
 
-## 3. Docker 单机开发栈
+## 2. Docker 单机开发栈
 
 ```bash
 # node scripts/install.mjs 并非生成环境文件的前提；setup 脚本仅依赖 Node 内置模块。
@@ -85,7 +73,7 @@ Docker 构建会执行 typecheck 和 Web build；未通过时不会把失败构�
 
 容器内 `127.0.0.1` 不是宿主机模型服务。使用实际可路由的服务地址，例如同一 Compose 网络的服务名；不要照搬模型示例地址。
 
-## 4. 接入真实音频服务
+## 3. 接入真实音频服务
 
 修改 `config/models.local.json` 中的模型部署（该文件不进入 Git）：
 
@@ -113,7 +101,7 @@ Docker 构建会执行 typecheck 和 Web build；未通过时不会把失败构�
 - 外部服务连接必须使用 HTTPS；凭据和服务地址不会出现在公开模型 DTO 中。
 - SDK 自动重试关闭，远端任务默认不可自动重放。出现不确定执行错误时由管理员核查，避免重复费用。
 
-## 5. 验证
+## 4. 验证
 
 ```bash
 pnpm test:core        # 无业务依赖的真实核心/文件 I/O 测试
@@ -148,4 +136,4 @@ packages/adapters   Echo / 兼容 ASR / TTS
 
 ## 授权
 
-尚未替项目所有者选择开源许可证。`package.json` 中各工作区为 private，发布脚本默认私有仓库。依赖保留各自许可证；`@asharca/ui` 为独立引用，没有把它的 MIT 许可证套用到整个新项目。
+尚未替项目所有者选择开源许可证。`package.json` 中各工作区为 private，GitHub 仓库为私有。依赖保留各自许可证；`@asharca/ui` 为独立引用，没有把它的 MIT 许可证套用到整个新项目。

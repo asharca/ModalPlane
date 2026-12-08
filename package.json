@@ -24,7 +24,6 @@
     "db:migrate": "tsx packages/database/src/migrate.ts",
     "user:create": "tsx scripts/create-user.ts",
     "verify": "pnpm typecheck && pnpm test && pnpm build",
-    "publish:github": "bash scripts/publish-github.sh",
     "db:new-migration": "drizzle-kit generate --custom",
     "setup:local": "node scripts/init-env.mjs"
   },

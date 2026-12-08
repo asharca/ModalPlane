@@ -4,7 +4,7 @@
 
 ## P0 / P1 — 本次已写入
 
-- [x] 建立本地 Monorepo 与远端创建脚本（远端尚未创建）。
+- [x] 建立 Monorepo，并推送到私有仓库 `asharca/ModalPlane`。
 - [x] 定义 Operation、Input、Deployment、Task、ResultOutput。
 - [x] 复用 @asharca/ui；构建登录、工作台、模型、任务、资产页面。
 - [x] Better Auth + Hono 会话认证代码。
