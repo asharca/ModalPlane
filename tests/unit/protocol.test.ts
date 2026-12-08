@@ -3,6 +3,7 @@ import { createTaskSchema, createUploadSchema } from "@modalplane/core";
 import type { Deployment } from "@modalplane/core/types";
 import { getDescriptor } from "@modalplane/adapters/descriptors";
 import { buildCatalog, publicDeployment } from "@modalplane/runtime/catalog";
+import { readEnvironment } from "@modalplane/runtime/config";
 
 const valid = { operation: "system.echo", deploymentId: "demo-echo", inputs: [{ slot: "text", type: "text", text: "hello" }] };
 describe("public request boundary", () => {
@@ -18,6 +19,14 @@ describe("public request boundary", () => {
   it("rejects file paths instead of asset IDs", () => expect(() => createTaskSchema.parse({ ...valid, inputs: [{ slot: "audio", type: "asset", path: "/etc/passwd" }] })).toThrow());
   it("rejects undotted operations", () => expect(() => createTaskSchema.parse({ ...valid, operation: "echo" })).toThrow());
   it("rejects negative upload sizes", () => expect(() => createUploadSchema.parse({ filename: "x", byteSize: -1 })).toThrow());
+});
+describe("single sign-on configuration", () => {
+  const base = { WEB_ORIGIN: "https://mp.example.test", BETTER_AUTH_URL: "https://mp.example.test", BETTER_AUTH_SECRET: "x".repeat(40), DATABASE_URL: "postgresql://db/modalplane", NODE_ENV: "production" };
+  const oidc = { OIDC_ISSUER: "https://sso.example.test/realms/main", OIDC_CLIENT_ID: "modalplane", OIDC_CLIENT_SECRET: "secret" };
+  it("stays disabled without OIDC settings", () => expect(readEnvironment(base).OIDC_ISSUER).toBeUndefined());
+  it("accepts a complete HTTPS configuration", () => expect(readEnvironment({ ...base, ...oidc }).OIDC_CLIENT_ID).toBe("modalplane"));
+  it("rejects a partial configuration instead of silently disabling SSO", () => expect(() => readEnvironment({ ...base, OIDC_ISSUER: oidc.OIDC_ISSUER, OIDC_CLIENT_ID: "modalplane" })).toThrow(/together/));
+  it("requires an HTTPS issuer in production", () => expect(() => readEnvironment({ ...base, ...oidc, OIDC_ISSUER: "http://sso.example.test/realms/main" })).toThrow(/HTTPS/));
 });
 describe("adapter descriptors", () => {
   it("does not accept provider-specific injection parameters", () => expect(() => getDescriptor("openai-compatible.transcription").parameters.parse({ baseUrl: "http://evil.test" })).toThrow());

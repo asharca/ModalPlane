@@ -8,8 +8,8 @@ Cookie 认证的写请求必须携带与 WEB_ORIGIN 一致的 Origin。浏览器
 |---|---|
 | GET /healthz | 进程存活 |
 | GET /readyz | 数据库就绪（队列同在 PostgreSQL；不代表 Worker 在线或模型健康） |
-| GET /api/config | 注册开关、上传限制 |
-| /api/auth/* | Better Auth 原生路由 |
+| GET /api/config | 注册开关、上传限制、SSO 是否启用（`sso: { providerId, name } \| null`） |
+| /api/auth/* | Better Auth 原生路由；SSO 回调为 `/api/auth/callback/sso` |
 | GET /api/v1/models | 非敏感的已启用能力目录 |
 | POST /api/v1/uploads | 申请单次上传，返回 asset 和相对 uploadUrl |
 | PUT uploadUrl | 流式二进制上传；成功后资产变为 ready |

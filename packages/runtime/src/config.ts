@@ -13,6 +13,9 @@ export const envSchema = z.object({
   MAX_STORAGE_BYTES_PER_USER: z.coerce.number().int().positive().default(10 * 1024 ** 3),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(2),
   ENABLE_DEMO_ADAPTER: booleanEnv.default(false), MODELS_CONFIG: z.string().default("config/models.local.json"),
+  // OpenID Connect single sign-on. All three of issuer, client id and secret enable it; none disables it.
+  OIDC_ISSUER: z.url().optional(), OIDC_CLIENT_ID: z.string().min(1).optional(), OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+  OIDC_PROVIDER_NAME: z.string().min(1).max(40).default("SSO"),
 });
 export type Environment = z.infer<typeof envSchema>;
 export function readEnvironment(source: NodeJS.ProcessEnv = process.env): Environment {
@@ -20,5 +23,8 @@ export function readEnvironment(source: NodeJS.ProcessEnv = process.env): Enviro
   if (env.BETTER_AUTH_SECRET.includes("replace-") || env.BETTER_AUTH_SECRET.includes("change-me")) throw new Error("Run pnpm setup:local to generate a real auth secret");
   if (new URL(env.WEB_ORIGIN).origin !== env.WEB_ORIGIN) throw new Error("WEB_ORIGIN must be an exact origin without a path or trailing slash");
   if (env.NODE_ENV === "production" && (!env.WEB_ORIGIN.startsWith("https://") || env.ENABLE_DEMO_ADAPTER)) throw new Error("Production requires HTTPS and ENABLE_DEMO_ADAPTER=false");
+  const oidc = [env.OIDC_ISSUER, env.OIDC_CLIENT_ID, env.OIDC_CLIENT_SECRET].filter(Boolean).length;
+  if (oidc !== 0 && oidc !== 3) throw new Error("Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET together, or none of them");
+  if (env.OIDC_ISSUER && env.NODE_ENV === "production" && !env.OIDC_ISSUER.startsWith("https://")) throw new Error("Production requires an HTTPS OIDC_ISSUER");
   return env;
 }

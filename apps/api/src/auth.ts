@@ -1,14 +1,29 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { Database } from "@modalplane/database";
 import { user, session, account, verification } from "@modalplane/database/schema";
 import type { Environment } from "@modalplane/runtime/config";
+/** Provider id used by the browser sign-in call and the callback path `/api/auth/callback/sso`. */
+export const SSO_PROVIDER_ID = "sso";
 export function createAuth(db: Database, env: Environment) {
+  const { OIDC_ISSUER: issuer, OIDC_CLIENT_ID: clientId, OIDC_CLIENT_SECRET: clientSecret } = env;
   return betterAuth({
     appName: "ModalPlane", baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET, trustedOrigins: [env.WEB_ORIGIN],
     database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
     emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128, disableSignUp: !env.ALLOW_SIGN_UP },
+    // Anyone can register at the identity provider, so SSO never creates accounts while sign-up is closed:
+    // an administrator creates the account, and the first SSO login with the same verified email links it.
+    // Closed sign-up means every local account is administrator-made, so it need not be verified locally.
+    account: { accountLinking: { requireLocalEmailVerified: env.ALLOW_SIGN_UP } },
+    plugins: issuer && clientId && clientSecret ? [genericOAuth({ config: [{
+      providerId: SSO_PROVIDER_ID, name: env.OIDC_PROVIDER_NAME,
+      discoveryUrl: `${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+      clientId, clientSecret, scopes: ["openid", "profile", "email"],
+      requireIdTokenVerification: true, requireEmailVerification: true,
+      disableSignUp: !env.ALLOW_SIGN_UP, disableProviderLogout: true,
+    }] })] : [],
     rateLimit: { enabled: true, window: 60, max: 60 },
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
   });

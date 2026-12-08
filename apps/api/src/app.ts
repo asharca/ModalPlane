@@ -15,7 +15,7 @@ import type { Environment } from "@modalplane/runtime/config";
 import { publicDeployment } from "@modalplane/runtime/catalog";
 import type { Boss } from "@modalplane/runtime/queue";
 import { LocalStorage, StorageError, detectAllowedMime } from "@modalplane/storage";
-import type { Auth } from "./auth.ts";
+import { SSO_PROVIDER_ID, type Auth } from "./auth.ts";
 import { submitTask, cancelTask, serializeTask } from "./tasks.ts";
 
 type Dependencies = { db: Database; auth: Auth; env: Environment; storage: LocalStorage; catalog: Map<string, Deployment>; boss: Boss };
@@ -29,7 +29,8 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
   app.use("/api/*", cors({ origin: env.WEB_ORIGIN, credentials: true, allowHeaders: ["Content-Type", "Idempotency-Key"], allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"] }));
   app.get("/healthz", (c) => c.json({ status: "ok" }));
   app.get("/readyz", async (c) => { await db.execute(sql`select 1`); return c.json({ status: "ok" }); });
-  app.get("/api/config", (c) => c.json({ allowSignUp: env.ALLOW_SIGN_UP, maxUploadBytes: env.MAX_UPLOAD_BYTES }));
+  const sso = env.OIDC_ISSUER ? { providerId: SSO_PROVIDER_ID, name: env.OIDC_PROVIDER_NAME } : null;
+  app.get("/api/config", (c) => c.json({ allowSignUp: env.ALLOW_SIGN_UP, maxUploadBytes: env.MAX_UPLOAD_BYTES, sso }));
   app.use("/api/auth/*", bodyLimit({ maxSize: 64 * 1024 }));
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
   app.use("/api/v1/*", async (c, next) => {
