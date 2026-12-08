@@ -14,6 +14,7 @@
 - [x] 管理员在线模型管理（`/api/v1/admin/*` 与 `/admin/models`）：AES-256-GCM 加密凭据、连通性测试、混合目录热合并。
 - [x] 超时未完成上传资产与孤儿 `.part` 文件定期回收。
 - [x] HTTP `206 Range` 流式下载与终态任务删除。
+- [x] Better Auth 官方 API Key 插件接入、`/keys` 密钥管理页面及 `/api/openapi` + `/docs` Scalar 交互式文档。
 
 ## P3 — beUI 界面全面重构（已完成）
 
@@ -23,7 +24,6 @@
 
 ## P4 — 后续增强计划
 
-- [ ] Better Auth 官方 API Key 插件接入与 CLI/SDK 令牌支持。
 - [ ] `unlimited-ocr` vLLM 适配器与 Poppler PDF 栅格化。
 - [ ] S3 兼容对象存储与分片断点续传。
 - [ ] 按模型/GPU 资源池的全局并发限制、费用限额与用量统计看板。

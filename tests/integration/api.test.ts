@@ -478,4 +478,114 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
         .status,
     ).toBe(404);
   });
+
+  it("serves bilingual OpenAPI JSON and Scalar API reference docs", async () => {
+    const openapiZh = await app.request("/api/openapi?lang=zh");
+    expect(openapiZh.status).toBe(200);
+    const zhDoc = (await openapiZh.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(zhDoc.openapi).toBe("3.1.0");
+    expect(zhDoc.paths).toHaveProperty("/api/v1/tasks");
+
+    const docsRes = await app.request("/docs?lang=en");
+    expect(docsRes.status).toBe(200);
+    const docsHtml = await docsRes.text();
+    expect(docsHtml).toContain("Scalar.createApiReference");
+    expect(docsHtml).toContain("/api/openapi?lang=en");
+  });
+
+  it("creates, authenticates with Bearer token, enforces boundaries, and revokes API keys", async () => {
+    // API key endpoint requires a web session (admin or normal user)
+    expect((await app.request("/api/v1/api-keys")).status).toBe(401);
+
+    const createKeyRes = await app.request("/api/v1/api-keys", {
+      method: "POST",
+      headers: headers(alice),
+      body: JSON.stringify({ name: "Integration CLI Key" }),
+    });
+    expect(createKeyRes.status).toBe(201);
+    const createdKey = (await createKeyRes.json()) as {
+      id: string;
+      key: string;
+      start: string | null;
+    };
+    expect(createdKey.key.startsWith("mp_")).toBe(true);
+
+    // Listing must never return the plaintext secret or stored hash
+    const listRes = await app.request("/api/v1/api-keys", {
+      headers: { Cookie: alice },
+    });
+    expect(listRes.status).toBe(200);
+    const listText = await listRes.text();
+    expect(listText).toContain("Integration CLI Key");
+    expect(listText).not.toContain(createdKey.key);
+
+    const bearerHeaders = { Authorization: `Bearer ${createdKey.key}` };
+
+    // Bearer token accesses /api/v1/models and mutations without requiring Origin header
+    expect((await app.request("/api/v1/models", { headers: bearerHeaders })).status).toBe(200);
+
+    const pdfBytes = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n";
+    const up = await app.request("/api/v1/uploads", {
+      method: "POST",
+      headers: { ...bearerHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename: "bearer-source.pdf",
+        byteSize: Buffer.byteLength(pdfBytes),
+      }),
+    });
+    expect(up.status).toBe(201);
+    const upBody = (await up.json()) as { asset: { id: string }; uploadUrl: string };
+
+    const putContent = await app.request(upBody.uploadUrl, {
+      method: "PUT",
+      headers: { ...bearerHeaders, "Content-Type": "application/octet-stream" },
+      body: pdfBytes,
+    });
+    expect(putContent.status).toBe(200);
+    expect(
+      (await app.request(`/api/v1/assets/${upBody.asset.id}/download`, { headers: bearerHeaders }))
+        .status,
+    ).toBe(200);
+
+    const taskRes = await app.request("/api/v1/tasks", {
+      method: "POST",
+      headers: {
+        ...bearerHeaders,
+        "Content-Type": "application/json",
+        "Idempotency-Key": `bearer_key_${randomUUID()}`,
+      },
+      body: JSON.stringify({
+        operation: "system.echo",
+        deploymentId: "demo-echo",
+        inputs: [{ slot: "text", type: "text", text: "from api key" }],
+        parameters: { delayMs: 0 },
+      }),
+    });
+    expect(taskRes.status).toBe(202);
+    const taskBody = (await taskRes.json()) as { task: { id: string } };
+    expect(
+      (await app.request(`/api/v1/tasks/${taskBody.task.id}`, { headers: bearerHeaders })).status,
+    ).toBe(200);
+
+    // Boundary checks: API key cannot manage keys or call admin routes (even for admin user Alice)
+    expect((await app.request("/api/v1/api-keys", { headers: bearerHeaders })).status).toBe(403);
+    expect(
+      (
+        await app.request("/api/v1/admin/connections", {
+          headers: bearerHeaders,
+        })
+      ).status,
+    ).toBe(403);
+
+    // Revoke via session -> Bearer token immediately stops working
+    const delRes = await app.request(`/api/v1/api-keys/${createdKey.id}`, {
+      method: "DELETE",
+      headers: headers(alice),
+    });
+    expect(delRes.status).toBe(204);
+    expect((await app.request("/api/v1/models", { headers: bearerHeaders })).status).toBe(401);
+  });
 });

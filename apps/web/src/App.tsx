@@ -9,6 +9,7 @@ import { authClient } from "@/lib/auth.ts";
 import { UserContext } from "@/lib/user.ts";
 import { AdminModels } from "@/pages/AdminModels.tsx";
 import { Assets } from "@/pages/Assets.tsx";
+import { Keys } from "@/pages/Keys.tsx";
 import { Login } from "@/pages/Login.tsx";
 import { Models } from "@/pages/Models.tsx";
 import { Settings } from "@/pages/Settings.tsx";
@@ -58,6 +59,7 @@ export function App() {
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/tasks/:id" element={<TaskDetail />} />
           <Route path="/assets" element={<Assets />} />
+          <Route path="/keys" element={<Keys />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/workspace" replace />} />
         </Route>

@@ -1,6 +1,7 @@
+import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import type { Database } from "@modalplane/database";
-import { account, session, user, verification } from "@modalplane/database/schema";
+import { account, apikey, session, user, verification } from "@modalplane/database/schema";
 import type { Environment } from "@modalplane/runtime/config";
 import { betterAuth } from "better-auth";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
@@ -15,7 +16,7 @@ export function createAuth(db: Database, env: Environment) {
     trustedOrigins: [env.WEB_ORIGIN],
     database: drizzleAdapter(db, {
       provider: "pg",
-      schema: { user, session, account, verification },
+      schema: { user, session, account, verification, apikey },
     }),
     user: {
       additionalFields: {
@@ -32,8 +33,22 @@ export function createAuth(db: Database, env: Environment) {
     // an administrator creates the account, and the first SSO login with the same verified email links it.
     // Closed sign-up means every local account is administrator-made, so it need not be verified locally.
     account: { accountLinking: { requireLocalEmailVerified: env.ALLOW_SIGN_UP } },
-    plugins:
-      issuer && clientId && clientSecret
+    plugins: [
+      apiKey({
+        defaultPrefix: "mp_",
+        maximumNameLength: 64,
+        startingCharactersConfig: {
+          shouldStore: true,
+          charactersLength: 8,
+        },
+        rateLimit: {
+          enabled: true,
+          timeWindow: 60_000,
+          maxRequests: 300,
+        },
+        disableKeyHashing: false,
+      }),
+      ...(issuer && clientId && clientSecret
         ? [
             genericOAuth({
               config: [
@@ -52,7 +67,8 @@ export function createAuth(db: Database, env: Environment) {
               ],
             }),
           ]
-        : [],
+        : []),
+    ],
     rateLimit: { enabled: true, window: 60, max: 60 },
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
   });

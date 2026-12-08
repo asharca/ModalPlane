@@ -8,14 +8,16 @@ import {
   validateFilename,
 } from "@modalplane/core";
 import type {
+  ApiKeySnapshot,
   AssetSnapshot,
+  CreatedApiKeySnapshot,
   CurrentUserSnapshot,
   Deployment,
   TaskRequest,
   UserRole,
 } from "@modalplane/core/types";
 import type { Database } from "@modalplane/database";
-import { assets, taskAssets, taskEvents, tasks, user } from "@modalplane/database/schema";
+import { apikey, assets, taskAssets, taskEvents, tasks, user } from "@modalplane/database/schema";
 import { publicDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import type { Boss } from "@modalplane/runtime/queue";
@@ -34,6 +36,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { createAdminRoutes } from "./admin.ts";
 import { type Auth, SSO_PROVIDER_ID } from "./auth.ts";
+import { buildOpenApiDocument, renderScalarDocsHtml } from "./openapi.ts";
 import {
   cancelTask,
   deleteTask,
@@ -67,6 +70,35 @@ const assetQuerySchema = pageSchema.extend({
   q: z.string().trim().max(120).optional(),
 });
 
+const MAX_API_KEYS_PER_USER = 50;
+const createApiKeySchema = z.strictObject({
+  name: z.string().trim().min(1).max(64).optional(),
+});
+
+function apiKeyDto(row: {
+  id: string;
+  name: string | null;
+  start: string | null;
+  prefix: string | null;
+  enabled: boolean;
+  createdAt: Date | string;
+  lastRequest: Date | string | null;
+  expiresAt: Date | string | null;
+}): ApiKeySnapshot {
+  const iso = (v: Date | string | null) =>
+    v ? (v instanceof Date ? v.toISOString() : new Date(v).toISOString()) : null;
+  return {
+    id: row.id,
+    name: row.name,
+    start: row.start,
+    prefix: row.prefix,
+    enabled: row.enabled,
+    createdAt: iso(row.createdAt) ?? new Date().toISOString(),
+    lastRequest: iso(row.lastRequest),
+    expiresAt: iso(row.expiresAt),
+  };
+}
+
 function assetDto(asset: typeof assets.$inferSelect): AssetSnapshot {
   return {
     id: asset.id,
@@ -90,14 +122,21 @@ function isSafelyInlineMime(mimeType: string | null): boolean {
 }
 
 export function createApp({ db, auth, env, storage, catalog, boss }: Dependencies) {
-  const app = new Hono<{ Variables: { ownerId: string; ownerRole: UserRole } }>();
+  const app = new Hono<{
+    Variables: {
+      ownerId: string;
+      ownerRole: UserRole;
+      authType: "session" | "apiKey";
+      apiKeyId?: string;
+    };
+  }>();
   app.use("*", secureHeaders());
   app.use(
     "/api/*",
     cors({
       origin: env.WEB_ORIGIN,
       credentials: true,
-      allowHeaders: ["Content-Type", "Idempotency-Key"],
+      allowHeaders: ["Content-Type", "Idempotency-Key", "Authorization"],
       allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     }),
   );
@@ -105,6 +144,14 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
   app.get("/readyz", async (c) => {
     await db.execute(sql`select 1`);
     return c.json({ status: "ok" });
+  });
+  app.get("/api/openapi", (c) => {
+    const lang = c.req.query("lang") === "en" ? "en" : "zh";
+    return c.json(buildOpenApiDocument(lang));
+  });
+  app.get("/docs", (c) => {
+    const lang = c.req.query("lang") === "en" ? "en" : "zh";
+    return c.html(renderScalarDocsHtml(lang));
   });
   const sso = env.OIDC_ISSUER
     ? { providerId: SSO_PROVIDER_ID, name: env.OIDC_PROVIDER_NAME }
@@ -115,6 +162,33 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
   app.use("/api/auth/*", bodyLimit({ maxSize: 64 * 1024 }));
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
   app.use("/api/v1/*", async (c, next) => {
+    const authHeader = c.req.header("Authorization");
+    if (authHeader !== undefined) {
+      const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+      if (!match?.[1]) throw new DomainError("UNAUTHENTICATED", 401);
+      const verified = await auth.api.verifyApiKey({ body: { key: match[1] } });
+      if (!verified.valid || !verified.key) {
+        if (
+          verified.error?.code === "RATE_LIMITED" ||
+          verified.error?.code === "RATE_LIMIT_EXCEEDED"
+        ) {
+          throw new DomainError("RATE_LIMIT_EXCEEDED", 429);
+        }
+        throw new DomainError("UNAUTHENTICATED", 401);
+      }
+      const [accountRow] = await db
+        .select({ id: user.id, role: user.role })
+        .from(user)
+        .where(eq(user.id, verified.key.referenceId));
+      if (!accountRow) throw new DomainError("UNAUTHENTICATED", 401);
+      c.set("ownerId", accountRow.id);
+      c.set("ownerRole", accountRow.role === "admin" ? "admin" : "user");
+      c.set("authType", "apiKey");
+      c.set("apiKeyId", verified.key.id);
+      await next();
+      return;
+    }
+
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) throw new DomainError("UNAUTHENTICATED", 401);
     if (
@@ -126,8 +200,10 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
       .select({ role: user.role })
       .from(user)
       .where(eq(user.id, session.user.id));
+    if (!accountRow) throw new DomainError("UNAUTHENTICATED", 401);
     c.set("ownerId", session.user.id);
-    c.set("ownerRole", accountRow?.role === "admin" ? "admin" : "user");
+    c.set("ownerRole", accountRow.role === "admin" ? "admin" : "user");
+    c.set("authType", "session");
     await next();
   });
 
@@ -462,6 +538,64 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
       return asset;
     });
     await storage.remove(removed.storageKey);
+    return c.body(null, 204);
+  });
+
+  app.get("/api/v1/api-keys", async (c) => {
+    if (c.get("authType") !== "session") throw new DomainError("FORBIDDEN", 403);
+    c.header("Cache-Control", "private, no-store");
+    const rows = await db
+      .select({
+        id: apikey.id,
+        name: apikey.name,
+        start: apikey.start,
+        prefix: apikey.prefix,
+        enabled: apikey.enabled,
+        createdAt: apikey.createdAt,
+        lastRequest: apikey.lastRequest,
+        expiresAt: apikey.expiresAt,
+      })
+      .from(apikey)
+      .where(eq(apikey.referenceId, c.get("ownerId")))
+      .orderBy(desc(apikey.createdAt));
+    return c.json({ items: rows.map(apiKeyDto) });
+  });
+
+  app.post("/api/v1/api-keys", bodyLimit({ maxSize: 16 * 1024 }), async (c) => {
+    if (c.get("authType") !== "session") throw new DomainError("FORBIDDEN", 403);
+    const raw = await c.req.text();
+    const input = raw.trim() ? createApiKeySchema.parse(JSON.parse(raw)) : {};
+    const ownerId = c.get("ownerId");
+    const [existingCount] = await db
+      .select({ count: count() })
+      .from(apikey)
+      .where(eq(apikey.referenceId, ownerId));
+    if (existingCount.count >= MAX_API_KEYS_PER_USER) {
+      throw new DomainError("API_KEY_LIMIT_REACHED", 409);
+    }
+    const created = await auth.api.createApiKey({
+      body: {
+        name: input.name,
+        userId: ownerId,
+        prefix: "mp_",
+      },
+    });
+    c.header("Cache-Control", "no-store");
+    const body: CreatedApiKeySnapshot = {
+      ...apiKeyDto(created),
+      key: created.key,
+    };
+    return c.json(body, 201);
+  });
+
+  app.delete("/api/v1/api-keys/:id", async (c) => {
+    if (c.get("authType") !== "session") throw new DomainError("FORBIDDEN", 403);
+    const id = z.string().min(1).max(128).parse(c.req.param("id"));
+    const deleted = await db
+      .delete(apikey)
+      .where(and(eq(apikey.id, id), eq(apikey.referenceId, c.get("ownerId"))))
+      .returning({ id: apikey.id });
+    if (!deleted.length) throw new DomainError("NOT_FOUND", 404);
     return c.body(null, 204);
   });
 

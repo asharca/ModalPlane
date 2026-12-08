@@ -29,9 +29,10 @@
   - API Key 在服务端使用由 `BETTER_AUTH_SECRET` 派生的密钥通过 AES-256-GCM（绑定 `connectionId` AAD）加密存储，绝不回显给浏览器；
   - 同时兼容 `config/models.local.json` 静态只读部署配置。
 - **PostgreSQL + Drizzle + pg-boss + Better Auth**：
-  - 任务行与 `pg-boss` 作业同事务原子提交；支持 `waiting_remote` 远端任务恢复、执行令牌 fencing、HTTP `206 Range` 音视频流式播放与超时未完成上传清理。
+  - 任务行与 `pg-boss` 作业同事务原子提交；支持 `waiting_remote` 远端任务恢复、执行令牌 fencing、HTTP `206 Range` 音视频流式播放与超时未完成上传清理；
+  - 集成 Better Auth 官方 API Key 插件（`Authorization: Bearer mp_...`）与网页端「API 密钥」（`/keys`），并提供 `/api/openapi` 中英双语 OpenAPI 3.1 规范及 `/docs` Scalar 交互式文档。
 
-**后续规划**：API Key（Better Auth 插件）、S3 对象存储与分片续传、Unlimited-OCR vLLM 适配器、GPU/模型级并发调度与计费统计（见 [里程碑](docs/roadmap.md)）。
+**后续规划**：S3 对象存储与分片续传、Unlimited-OCR vLLM 适配器、GPU/模型级并发调度与计费统计（见 [里程碑](docs/roadmap.md)）。
 
 ## 技术栈
 

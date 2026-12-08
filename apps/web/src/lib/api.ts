@@ -40,6 +40,7 @@ const messages: Record<string, string> = {
   NOT_FOUND: "请求的资源不存在。",
   TASK_NOT_FOUND: "任务不存在或无权访问。",
   TASK_ACTIVE: "任务正在排队或执行中，请先取消后再删除。",
+  API_KEY_LIMIT_REACHED: "当前账户的 API 密钥数量已达上限（50 枚），请先吊销不再使用的密钥。",
   MODEL_NOT_AVAILABLE: "该模型部署当前未启用。",
   DEPLOYMENT_ID_RESERVED: "该部署 ID 由系统保留或由静态配置文件管理，无法在线覆盖。",
   CONNECTION_IN_USE: "仍有模型部署绑定此连接，请先解绑或删除对应部署。",

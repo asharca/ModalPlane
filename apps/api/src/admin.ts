@@ -90,10 +90,19 @@ function deploymentSnapshot(row: typeof modelDeployments.$inferSelect): ManagedD
 }
 
 export function createAdminRoutes({ db, env, staticCatalog }: AdminDeps) {
-  const admin = new Hono<{ Variables: { ownerId: string; ownerRole: UserRole } }>();
+  const admin = new Hono<{
+    Variables: {
+      ownerId: string;
+      ownerRole: UserRole;
+      authType: "session" | "apiKey";
+      apiKeyId?: string;
+    };
+  }>();
 
   admin.use("*", async (c, next) => {
-    if (c.get("ownerRole") !== "admin") throw new DomainError("FORBIDDEN", 403);
+    if (c.get("authType") !== "session" || c.get("ownerRole") !== "admin") {
+      throw new DomainError("FORBIDDEN", 403);
+    }
     await next();
   });
 

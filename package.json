@@ -44,6 +44,7 @@
     "vitest": "^4.1.9"
   },
   "dependencies": {
+    "@better-auth/api-key": "1.7.5",
     "@better-auth/drizzle-adapter": "1.7.5",
     "@modalplane/adapters": "workspace:*",
     "@modalplane/core": "workspace:*",

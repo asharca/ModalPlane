@@ -138,6 +138,21 @@ export type ManagedDeploymentSnapshot = {
 
 export type UserRole = "user" | "admin";
 
+export type ApiKeySnapshot = {
+  id: string;
+  name: string | null;
+  start: string | null;
+  prefix: string | null;
+  enabled: boolean;
+  createdAt: string;
+  lastRequest: string | null;
+  expiresAt: string | null;
+};
+
+export type CreatedApiKeySnapshot = ApiKeySnapshot & {
+  key: string;
+};
+
 export type CurrentUserSnapshot = {
   id: string;
   name: string;

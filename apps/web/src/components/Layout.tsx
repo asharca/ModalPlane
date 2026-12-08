@@ -2,9 +2,11 @@ import { isTerminal } from "@modalplane/core/policy";
 import type { PublicDeployment, TaskSnapshot } from "@modalplane/core/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   Boxes,
   Command,
   FolderOpen,
+  KeyRound,
   Layers3,
   ListChecks,
   LogOut,
@@ -55,6 +57,7 @@ const STATIC_ROUTES: RouteMeta[] = [
   { id: "/tasks", title: "任务中心", icon: <ListChecks className="size-3.5" /> },
   { id: "/assets", title: "媒体资产库", icon: <FolderOpen className="size-3.5" /> },
   { id: "/models", title: "模型目录", icon: <Boxes className="size-3.5" /> },
+  { id: "/keys", title: "API 密钥", icon: <KeyRound className="size-3.5" /> },
   { id: "/admin/models", title: "模型配置管理", icon: <SlidersHorizontal className="size-3.5" /> },
   { id: "/settings", title: "部署与配额", icon: <Settings2 className="size-3.5" /> },
 ];
@@ -146,6 +149,28 @@ function SidebarFooterContent({
             <p className="truncate text-[10px] text-muted-foreground">{user.email}</p>
           </div>
           <div className="my-1 h-px bg-border" />
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onNavigate("/keys");
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted/60"
+          >
+            <KeyRound className="size-3.5 text-muted-foreground" />
+            API 密钥与文档
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onNavigate("/docs");
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted/60"
+          >
+            <BookOpen className="size-3.5 text-muted-foreground" />
+            交互式 API 文档
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -257,6 +282,10 @@ export function Layout() {
   }, [currentTabId]);
 
   const selectDestination = (dest: string) => {
+    if (dest === "/docs") {
+      window.open("/docs?lang=zh", "_blank", "noopener,noreferrer");
+      return;
+    }
     navigate(dest);
   };
 
@@ -323,6 +352,8 @@ export function Layout() {
         title: "模型与系统",
         items: [
           { id: "/models", label: "模型目录", icon: <Boxes className="size-4" /> },
+          { id: "/keys", label: "API 密钥", icon: <KeyRound className="size-4" /> },
+          { id: "/docs", label: "API 文档", icon: <BookOpen className="size-4" /> },
           ...(user.role === "admin"
             ? [
                 {
@@ -368,6 +399,20 @@ export function Layout() {
         group: "页面导航",
         icon: Boxes,
         onSelect: () => navigate("/models"),
+      },
+      {
+        id: "nav-keys",
+        label: "管理 API 密钥",
+        group: "页面导航",
+        icon: KeyRound,
+        onSelect: () => navigate("/keys"),
+      },
+      {
+        id: "nav-docs",
+        label: "打开交互式 API 文档 (/docs)",
+        group: "页面导航",
+        icon: BookOpen,
+        onSelect: () => window.open("/docs?lang=zh", "_blank", "noopener,noreferrer"),
       },
       ...(user.role === "admin"
         ? [
