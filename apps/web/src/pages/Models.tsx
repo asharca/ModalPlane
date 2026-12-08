@@ -99,7 +99,7 @@ export function Models() {
         <ErrorNotice error={query.error} />
       ) : !items.length ? (
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <Empty
               title="没有符合条件的模型部署"
               detail="管理员可以在线添加连接与部署，或在服务端 config/models.local.json 中启用部署。"
@@ -114,8 +114,8 @@ export function Models() {
           {items.map((model) => {
             const meta = operationMeta(model.operation, query.data?.items ?? []);
             return (
-              <Card key={model.id} className="flex flex-col">
-                <CardHeader className="space-y-3 border-b border-border pb-4">
+              <Card key={model.id} className="flex flex-col gap-0 py-0">
+                <CardHeader className="space-y-3 border-b border-border py-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="grid size-10 place-items-center rounded-xl border border-border bg-muted/50 text-accent">
                       <Boxes className="size-5" />
@@ -137,7 +137,7 @@ export function Models() {
                   </div>
                 </CardHeader>
 
-                <CardContent className="flex-1 pt-4">
+                <CardContent className="flex-1 py-4">
                   <dl className="space-y-2.5 text-xs">
                     <div className="flex justify-between gap-3">
                       <dt className="text-muted-foreground">版本</dt>
@@ -177,7 +177,7 @@ export function Models() {
                   </dl>
                 </CardContent>
 
-                <CardFooter className="pt-2">
+                <CardFooter className="pt-0 pb-4">
                   <RouterButtonLink
                     to={`/workspace?operation=${encodeURIComponent(model.operation)}&deploymentId=${encodeURIComponent(model.id)}`}
                     className="w-full"

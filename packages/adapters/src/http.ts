@@ -91,7 +91,7 @@ export async function readStreamToBuffer(
   return Buffer.concat(chunks);
 }
 
-export async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
+export async function readBoundedBytes(response: Response, maxBytes: number): Promise<Buffer> {
   if (!response.body) throw new ProviderError("INVALID_PROVIDER_OUTPUT");
   const reader = response.body.getReader();
   const chunks: Buffer[] = [];
@@ -104,13 +104,22 @@ export async function readBoundedJson(response: Response, maxBytes: number): Pro
       if (total > maxBytes) throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
       chunks.push(Buffer.from(value));
     }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return Buffer.concat(chunks);
   } catch (error) {
     if (error instanceof ProviderError) throw error;
-    throw new ProviderError("INVALID_PROVIDER_OUTPUT");
+    throw new ProviderError("PROVIDER_EXECUTION_UNCERTAIN");
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
+  }
+}
+
+export async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
+  const bytes = await readBoundedBytes(response, maxBytes);
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new ProviderError("INVALID_PROVIDER_OUTPUT");
   }
 }
 

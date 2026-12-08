@@ -160,7 +160,7 @@ export const videoFramesAdapter: ModelAdapter = {
       }
       const extra: Record<string, unknown> = {};
       if (typeof parameters.maxTokens === "number") extra.max_tokens = parameters.maxTokens;
-      const answer = await callChatCompletions(
+      const { text, warnings } = await callChatCompletions(
         deployment,
         context,
         [{ role: "user", content }],
@@ -170,11 +170,11 @@ export const videoFramesAdapter: ModelAdapter = {
         kind: "text",
         filename: "video-summary.md",
         mimeType: "text/markdown",
-        body: new TextEncoder().encode(answer),
+        body: new TextEncoder().encode(text),
       });
       return {
         state: "completed",
-        warnings: ["当前按抽样画面帧理解视频，未分析音频轨。"],
+        warnings: ["当前按抽样画面帧理解视频，未分析音频轨。", ...warnings],
       };
     } finally {
       await rm(dir, { recursive: true, force: true });

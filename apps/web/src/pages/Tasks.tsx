@@ -134,6 +134,7 @@ export function Tasks() {
                 setOperationFilter(v);
                 setPage(1);
               }}
+              className="block w-full"
             >
               <AnimatedSelectTrigger className="w-full" ariaLabel="按能力筛选">
                 <AnimatedSelectValue />
@@ -149,7 +150,7 @@ export function Tasks() {
         </div>
       </div>
 
-      <Card className="overflow-hidden">
+      <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="p-0">
           {query.isPending ? (
             <Loading />

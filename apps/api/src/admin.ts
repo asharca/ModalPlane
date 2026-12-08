@@ -173,7 +173,7 @@ export function createAdminRoutes({ db, env, staticCatalog }: AdminDeps) {
     }
     const base = conn.baseUrl.replace(/\/+$/, "");
     const started = Date.now();
-    const probePaths = ["/models", "/health", "/"];
+    const probePaths = ["/models", "/health", "/healthz", "/"];
     let lastStatus = 0;
     let reachable = false;
     for (const path of probePaths) {

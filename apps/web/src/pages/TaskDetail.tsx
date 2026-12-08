@@ -97,8 +97,8 @@ function OutputBlock({
   );
 
   return (
-    <Card variant="outlined" size="compact" className="overflow-hidden">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+    <Card variant="outlined" size="compact" className="gap-0 overflow-hidden py-0">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border py-3.5">
         <div className="min-w-0">
           <CardTitle className="truncate text-xs">{output.filename}</CardTitle>
           <p className="text-[10px] text-muted-foreground">{output.mimeType}</p>
@@ -140,7 +140,7 @@ function OutputBlock({
         </div>
       </CardHeader>
 
-      <CardContent className="pt-4">
+      <CardContent className="py-4">
         {output.kind === "audio" && (
           <audio
             controls
@@ -369,12 +369,12 @@ export function TaskDetail() {
               ))}
 
               {imageOutputs.length > 0 && (
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between pb-3">
+                <Card className="gap-0 py-0">
+                  <CardHeader className="flex flex-row items-center justify-between border-b border-border py-4">
                     <CardTitle className="text-sm">图像产物（{imageOutputs.length}）</CardTitle>
                     <span className="text-[11px] text-muted-foreground">点击图片放大查看</span>
                   </CardHeader>
-                  <CardContent>
+                  <CardContent className="py-4">
                     <ImageViewer images={lightboxImages} label="任务生成图片画廊">
                       <div className="grid gap-3 sm:grid-cols-2">
                         {lightboxImages.map((img) => {
@@ -478,13 +478,13 @@ export function TaskDetail() {
             </Card>
           ) : task.status === "canceled" ? (
             <Card>
-              <CardContent className="pt-6">
+              <CardContent>
                 <Empty title="任务已取消" detail="本次执行已终止，没有保存最终输出。" action />
               </CardContent>
             </Card>
           ) : task.operation === "image.generate" ? (
             <Card>
-              <CardContent className="p-6">
+              <CardContent>
                 <ImageGeneration
                   status={task.status === "queued" ? "queued" : "generating"}
                   prompt={task.title}
@@ -521,57 +521,59 @@ export function TaskDetail() {
           )}
 
           {task.inputs && task.inputs.length > 0 && (
-            <Card variant="muted" size="compact">
-              <Collapsible defaultOpen={false}>
-                <CollapsibleTrigger className="flex w-full items-center justify-between text-xs font-medium text-foreground">
-                  <span>输入内容与关联参数（{task.inputs.length} 项）</span>
-                  <CollapsibleIndicator />
-                </CollapsibleTrigger>
-                <CollapsibleContent className="mt-3 space-y-3 border-t border-border pt-3">
-                  {task.inputs.map((inp) => (
-                    <div
-                      key={`${inp.slot}-${inp.type === "asset" ? inp.assetId : inp.text.slice(0, 24)}`}
-                      className="rounded-lg border border-border bg-card/60 p-3 text-xs"
-                    >
-                      <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span>槽位：{inp.slot}</span>
-                        <span>{inp.type === "text" ? "文本" : (inp.mimeType ?? "文件资产")}</span>
-                      </div>
-                      {inp.type === "text" ? (
-                        <p className="whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
-                          {inp.text}
-                        </p>
-                      ) : (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium">
-                            {inp.filename ?? inp.assetId}
-                          </span>
-                          {inp.byteSize !== undefined && (
-                            <span className="text-[11px] text-muted-foreground">
-                              {formatBytes(inp.byteSize)}
-                            </span>
-                          )}
+            <Card variant="muted" size="compact" className="gap-0 py-2">
+              <CardContent>
+                <Collapsible defaultOpen={false}>
+                  <CollapsibleTrigger className="flex w-full items-center justify-between text-xs font-medium text-foreground">
+                    <span>输入内容与关联参数（{task.inputs.length} 项）</span>
+                    <CollapsibleIndicator />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent contentClassName="mt-3 space-y-3 border-t border-border pt-3">
+                    {task.inputs.map((inp) => (
+                      <div
+                        key={`${inp.slot}-${inp.type === "asset" ? inp.assetId : inp.text.slice(0, 24)}`}
+                        className="rounded-lg border border-border bg-card/60 p-3 text-xs"
+                      >
+                        <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>槽位：{inp.slot}</span>
+                          <span>{inp.type === "text" ? "文本" : (inp.mimeType ?? "文件资产")}</span>
                         </div>
-                      )}
-                    </div>
-                  ))}
-                  {task.parameters && Object.keys(task.parameters).length > 0 && (
-                    <pre className="overflow-x-auto rounded-lg border border-border bg-card/60 p-3 font-mono text-[11px] text-muted-foreground">
-                      {JSON.stringify(task.parameters, null, 2)}
-                    </pre>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
+                        {inp.type === "text" ? (
+                          <p className="whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
+                            {inp.text}
+                          </p>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate font-medium">
+                              {inp.filename ?? inp.assetId}
+                            </span>
+                            {inp.byteSize !== undefined && (
+                              <span className="text-[11px] text-muted-foreground">
+                                {formatBytes(inp.byteSize)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {task.parameters && Object.keys(task.parameters).length > 0 && (
+                      <pre className="overflow-x-auto rounded-lg border border-border bg-card/60 p-3 font-mono text-[11px] text-muted-foreground">
+                        {JSON.stringify(task.parameters, null, 2)}
+                      </pre>
+                    )}
+                  </CollapsibleContent>
+                </Collapsible>
+              </CardContent>
             </Card>
           )}
         </div>
 
         <aside className="space-y-4">
-          <Card>
-            <CardHeader className="border-b border-border pb-3">
+          <Card className="gap-0 py-0">
+            <CardHeader className="border-b border-border py-3.5">
               <CardTitle className="text-sm">执行信息</CardTitle>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent className="py-4">
               <dl className="space-y-3 text-xs">
                 <div>
                   <dt className="text-[11px] text-muted-foreground">模型部署</dt>
@@ -603,11 +605,11 @@ export function TaskDetail() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="border-b border-border pb-3">
+          <Card className="gap-0 py-0">
+            <CardHeader className="border-b border-border py-3.5">
               <CardTitle className="text-sm">事件时间线</CardTitle>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent className="py-4">
               {events.error && <ErrorNotice error={events.error} />}
               <div className="space-y-3">
                 {events.data?.items.map((event) => (

@@ -95,6 +95,7 @@ const parameterLabels: Record<string, string> = {
   maxFrames: "抽样帧数上限",
   seconds: "视频时长（秒）",
   backend: "解析引擎",
+  effort: "解析档位",
   parseMethod: "解析模式",
   formulaEnable: "识别数学公式",
   tableEnable: "识别表格结构",
@@ -268,9 +269,9 @@ function AssetSlotField({
             {single ? "" : ` · 最多 ${slot.maxItems} 个`}
           </p>
           {slot.mimeTypes.length > 0 && (
-            <p className="max-w-md text-[10px] text-muted-foreground/80">
-              支持格式：{slot.mimeTypes.slice(0, 6).join(" · ")}
-              {slot.mimeTypes.length > 6 ? ` 等 ${slot.mimeTypes.length} 种` : ""}
+            <p className="max-w-lg text-[10px] text-muted-foreground/80">
+              支持格式：{slot.mimeTypes.slice(0, 4).join(" · ")}
+              {slot.mimeTypes.length > 4 ? ` 等 ${slot.mimeTypes.length} 种` : ""}
             </p>
           )}
         </div>
@@ -659,12 +660,10 @@ export function Workspace() {
         >
           <TabsList>
             <TabsTrigger value="all">全部能力</TabsTrigger>
-            <TabsTrigger value="understand">
-              <FileText className="size-3.5" />
+            <TabsTrigger value="understand" icon={<FileText className="size-3.5" />}>
               理解与解析
             </TabsTrigger>
-            <TabsTrigger value="generate">
-              <WandSparkles className="size-3.5" />
+            <TabsTrigger value="generate" icon={<WandSparkles className="size-3.5" />}>
               生成与合成
             </TabsTrigger>
           </TabsList>
@@ -684,7 +683,7 @@ export function Workspace() {
               variant={isSelected ? "outlined" : "muted"}
               size="compact"
               className={cn(
-                "relative transition-colors",
+                "relative overflow-hidden py-0 transition-colors",
                 available ? "cursor-pointer hover:border-border-strong" : "opacity-55",
                 isSelected && "border-accent bg-accent/5 ring-1 ring-accent/30",
               )}
@@ -694,7 +693,7 @@ export function Workspace() {
                 disabled={!available || busy}
                 onClick={() => chooseOperation(meta.operation)}
                 aria-pressed={isSelected}
-                className="flex h-full w-full flex-col justify-between gap-3 text-left outline-none disabled:cursor-not-allowed"
+                className="flex h-full w-full flex-col justify-between gap-3 p-4 text-left outline-none disabled:cursor-not-allowed"
               >
                 <div className="flex w-full items-center justify-between">
                   <span
@@ -730,7 +729,7 @@ export function Workspace() {
 
       {!selected ? (
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <Empty
               title={models.length ? "当前能力暂无已启用的模型部署" : "尚未配置任何可用模型"}
               detail={
@@ -749,8 +748,8 @@ export function Workspace() {
           onSubmit={submit}
           className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(310px,1fr)]"
         >
-          <Card className="flex flex-col">
-            <CardHeader className="flex flex-row items-center justify-between border-b border-border pb-4">
+          <Card className="flex flex-col gap-0 py-0">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border py-4">
               <div className="space-y-0.5">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-accent">
@@ -768,7 +767,7 @@ export function Workspace() {
               />
             </CardHeader>
 
-            <CardContent className="flex flex-1 flex-col gap-5 pt-5">
+            <CardContent className="flex flex-1 flex-col gap-5 py-5">
               {selected.locality === "demo" && (
                 <Alert variant="warning">
                   <AlertIcon>
@@ -849,23 +848,29 @@ export function Workspace() {
             </CardContent>
           </Card>
 
-          <Card className="flex flex-col">
-            <CardHeader className="border-b border-border pb-4">
-              <CardTitle className="flex items-center gap-2 text-sm">
-                <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                  02
-                </span>
-                模型与参数配置
-              </CardTitle>
+          <Card className="flex flex-col gap-0 py-0">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border py-4">
+              <div className="space-y-0.5">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                    02
+                  </span>
+                  模型与参数配置
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  选择已接入的模型部署并调整运行参数
+                </CardDescription>
+              </div>
             </CardHeader>
 
-            <CardContent className="flex flex-1 flex-col gap-4 pt-5">
-              <div className="space-y-1.5">
-                <span className="text-xs font-medium text-foreground">模型部署</span>
+            <CardContent className="flex flex-1 flex-col gap-4 py-5">
+              <div className="flex flex-col gap-1.5">
+                <span className="block text-xs font-medium text-foreground">模型部署</span>
                 <AnimatedSelect
                   value={selected.id}
                   disabled={busy}
                   onValueChange={(value) => setDeploymentId(value)}
+                  className="block w-full"
                 >
                   <AnimatedSelectTrigger className="w-full" ariaLabel="选择模型部署">
                     <AnimatedSelectValue placeholder="选择模型部署" />
@@ -924,14 +929,15 @@ export function Workspace() {
                     }
                     if (Array.isArray(field.enum) && field.enum.length > 0) {
                       return (
-                        <div key={`${selected.id}-${name}`} className="space-y-1.5">
-                          <span className="text-xs font-medium text-foreground">{label}</span>
+                        <div key={`${selected.id}-${name}`} className="flex flex-col gap-1.5">
+                          <span className="block text-xs font-medium text-foreground">{label}</span>
                           <AnimatedSelect
                             value={String(parameters[name] ?? field.enum[0])}
                             disabled={busy}
                             onValueChange={(value) =>
                               setParameters((prev) => ({ ...prev, [name]: value }))
                             }
+                            className="block w-full"
                           >
                             <AnimatedSelectTrigger className="w-full" ariaLabel={label}>
                               <AnimatedSelectValue />
@@ -1007,8 +1013,8 @@ export function Workspace() {
       )}
 
       {recentTasks.length > 0 && (
-        <Card variant="muted" size="compact">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card variant="muted" size="compact" className="gap-0 py-0">
+          <CardHeader className="flex flex-row items-center justify-between py-3">
             <CardTitle className="text-xs font-semibold text-muted-foreground">
               最近提交的任务
             </CardTitle>
@@ -1019,7 +1025,7 @@ export function Workspace() {
               全部任务 <ArrowUpRight className="size-3.5" />
             </Link>
           </CardHeader>
-          <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <CardContent className="grid gap-2 pb-4 sm:grid-cols-2 lg:grid-cols-4">
             {recentTasks.map((task) => (
               <Link
                 key={task.id}

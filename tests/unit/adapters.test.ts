@@ -333,8 +333,10 @@ describe("multimodal adapters", () => {
 
   it("runs MinerU v2 start/resume, emits extracted images, and rewrites asset download URLs", async () => {
     let statusCalls = 0;
-    const srv = await startMockServer((req, _body, res) => {
+    let startFormBody = "";
+    const srv = await startMockServer((req, body, res) => {
       if (req.method === "POST" && req.url === "/tasks") {
+        startFormBody = body.toString("utf8");
         res.writeHead(202, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -394,7 +396,8 @@ describe("multimodal adapters", () => {
         },
       ],
       {
-        backend: "hybrid-auto-engine",
+        backend: "hybrid-engine",
+        effort: "high",
         language: "ch",
         parseMethod: "auto",
         formulaEnable: true,
@@ -404,6 +407,8 @@ describe("multimodal adapters", () => {
       h.context,
     );
     expect(s1.state).toBe("waiting");
+    expect(startFormBody).toContain('name="backend"\r\n\r\nhybrid-engine');
+    expect(startFormBody).toContain('name="effort"\r\n\r\nhigh');
     if (s1.state !== "waiting") throw new Error("expected waiting");
 
     const s2 = await adapter.resume!(dep, s1.handle, h.context);
@@ -475,5 +480,95 @@ describe("multimodal adapters", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("runs funasr.batch and cosyvoice.preset local audio adapters", async () => {
+    const pcmPayload = Buffer.alloc(16, 0x22);
+    let capturedForm = "";
+    let capturedTtsBody = "";
+    const srv = await startMockServer((req, body, res) => {
+      if (req.method === "POST" && req.url === "/transcribe") {
+        capturedForm = body.toString("utf8");
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("这是本地 FunASR 测试转写结果。\n");
+        return;
+      }
+      if (req.method === "POST" && req.url === "/inference_preset_stream") {
+        capturedTtsBody = body.toString("utf8");
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "x-audio-sample-rate": "24000",
+        });
+        res.end(pcmPayload);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    cleanups.push(srv.close);
+
+    const hAsr = makeHarness();
+    const asrStep = await getAdapter("funasr.batch").start(
+      makeDeployment("funasr.batch", "audio.transcribe", srv.url),
+      [
+        {
+          slot: "audio",
+          type: "asset",
+          assetId: randomUUID(),
+          filename: "sample.wav",
+          mimeType: "audio/wav",
+          byteSize: TINY_WAV.byteLength,
+          open: async function* () {
+            yield TINY_WAV;
+          },
+        },
+      ],
+      {},
+      hAsr.context,
+    );
+    expect(asrStep.state).toBe("completed");
+    expect(capturedForm).toContain('filename="sample.wav"');
+    expect(hAsr.emitted[0].bytes.toString("utf8")).toBe("这是本地 FunASR 测试转写结果。");
+
+    const hTts = makeHarness();
+    const ttsStep = await getAdapter("cosyvoice.preset").start(
+      makeDeployment("cosyvoice.preset", "audio.synthesize", srv.url),
+      [{ slot: "text", type: "text", text: "你好，世界" }],
+      { voice: "warm-companion" },
+      hTts.context,
+    );
+    expect(ttsStep.state).toBe("completed");
+    expect(capturedTtsBody).toContain("voice_id=warm-companion");
+    const wav = hTts.emitted[0].bytes;
+    expect(wav.subarray(0, 4).toString("ascii")).toBe("RIFF");
+    expect(wav.subarray(8, 12).toString("ascii")).toBe("WAVE");
+    expect(wav.readUInt32LE(24)).toBe(24000);
+    expect(wav.readUInt32LE(40)).toBe(pcmPayload.byteLength);
+    expect(wav.subarray(44).equals(pcmPayload)).toBe(true);
+  });
+
+  it("falls back to reasoning with warning when reasoning model truncates before content", async () => {
+    const srv = await startMockServer((_req, _body, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: null, reasoning: "Thinking step 1..." } }],
+        }),
+      );
+    });
+    cleanups.push(srv.close);
+
+    const h = makeHarness();
+    const step = await getAdapter("openai-compatible.chat").start(
+      makeDeployment("openai-compatible.chat", "text.generate", `${srv.url}/v1`),
+      [{ slot: "text", type: "text", text: "hello" }],
+      { maxTokens: 16 },
+      h.context,
+    );
+    expect(step.state).toBe("completed");
+    if (step.state === "completed") {
+      expect(step.warnings[0]).toContain("推理思考过程");
+    }
+    expect(h.emitted[0].bytes.toString("utf8")).toBe("Thinking step 1...");
   });
 });

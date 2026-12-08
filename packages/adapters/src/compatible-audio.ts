@@ -1,7 +1,13 @@
 import type { ModelAdapter } from "@modalplane/core/types";
 import { toFile } from "openai";
 import { ProviderError } from "./errors.ts";
-import { createOpenAIClient, mapProviderFailure } from "./http.ts";
+import {
+  createOpenAIClient,
+  mapProviderFailure,
+  providerFetch,
+  readBoundedBytes,
+  readStreamToBuffer,
+} from "./http.ts";
 
 export const transcriptionAdapter: ModelAdapter = {
   async start(deployment, inputs, parameters, context) {
@@ -131,3 +137,93 @@ async function* verifiedAudio(
     reader.releaseLock();
   }
 }
+
+const MAX_FUNASR_AUDIO_BYTES = 50 * 1024 * 1024;
+const MAX_COSYVOICE_PCM_BYTES = 50 * 1024 * 1024;
+
+function buildWavHeader(pcmByteLength: number, sampleRate: number): Buffer {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, 4, "ascii");
+  header.writeUInt32LE(36 + pcmByteLength, 4);
+  header.write("WAVE", 8, 4, "ascii");
+  header.write("fmt ", 12, 4, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36, 4, "ascii");
+  header.writeUInt32LE(pcmByteLength, 40);
+  return header;
+}
+
+export const funasrBatchAdapter: ModelAdapter = {
+  async start(deployment, inputs, _parameters, context) {
+    const input = inputs.find((item) => item.slot === "audio");
+    if (input?.type !== "asset") throw new ProviderError("INVALID_ADAPTER_INPUT");
+
+    const bytes = await readStreamToBuffer(
+      input.open(),
+      Math.min(input.byteSize, MAX_FUNASR_AUDIO_BYTES),
+      context.signal,
+    );
+    const form = new FormData();
+    form.set("file", new File([new Uint8Array(bytes)], input.filename, { type: input.mimeType }));
+
+    await context.progress("calling_model");
+    const response = await providerFetch(deployment, context, "/transcribe", {
+      method: "POST",
+      body: form,
+    });
+    const textBytes = await readBoundedBytes(response, 1_000_000);
+    const text = textBytes.toString("utf8").trim();
+    if (!text) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
+
+    await context.emit({
+      kind: "text",
+      filename: "transcript.txt",
+      mimeType: "text/plain",
+      body: new TextEncoder().encode(text),
+    });
+    return {
+      state: "completed",
+      warnings: ["此适配器只保证纯文本转写，不声明字幕时间戳或说话人分离能力。"],
+    };
+  },
+};
+
+export const cosyvoicePresetAdapter: ModelAdapter = {
+  async start(deployment, inputs, parameters, context) {
+    const input = inputs.find((item) => item.slot === "text");
+    if (input?.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
+
+    await context.progress("calling_model");
+    const response = await providerFetch(deployment, context, "/inference_preset_stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        tts_text: input.text,
+        voice_id: String(parameters.voice ?? "warm-companion"),
+      }).toString(),
+    });
+
+    const rawRate = Number(response.headers.get("x-audio-sample-rate") ?? "24000");
+    const sampleRate =
+      Number.isInteger(rawRate) && rawRate >= 8000 && rawRate <= 96000 ? rawRate : 24000;
+
+    let pcm = await readBoundedBytes(response, MAX_COSYVOICE_PCM_BYTES);
+    if (pcm.byteLength < 2) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
+    if (pcm.byteLength % 2 !== 0) pcm = pcm.subarray(0, pcm.byteLength - 1);
+
+    const wav = Buffer.concat([buildWavHeader(pcm.byteLength, sampleRate), pcm]);
+    await context.emit({
+      kind: "audio",
+      filename: "speech.wav",
+      mimeType: "audio/wav",
+      body: wav,
+    });
+    return { state: "completed", warnings: [] };
+  },
+};

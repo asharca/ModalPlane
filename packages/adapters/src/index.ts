@@ -1,5 +1,10 @@
 import type { ModelAdapter } from "@modalplane/core/types";
-import { speechAdapter, transcriptionAdapter } from "./compatible-audio.ts";
+import {
+  cosyvoicePresetAdapter,
+  funasrBatchAdapter,
+  speechAdapter,
+  transcriptionAdapter,
+} from "./compatible-audio.ts";
 import {
   audioChatAdapter,
   chatAdapter,
@@ -27,6 +32,8 @@ const adapters: Record<string, ModelAdapter> = {
   "openai-compatible.video-frames": videoFramesAdapter,
   "openai-compatible.video-generate": videoGenerateAdapter,
   "mineru.v2": mineruAdapter,
+  "funasr.batch": funasrBatchAdapter,
+  "cosyvoice.preset": cosyvoicePresetAdapter,
 };
 for (const id of Object.keys(descriptors)) {
   if (!Object.hasOwn(adapters, id))

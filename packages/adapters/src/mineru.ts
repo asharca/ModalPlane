@@ -83,7 +83,8 @@ export const mineruAdapter: ModelAdapter = {
     form.append("response_format_zip", "false");
     form.append("return_original_file", "false");
     form.append("client_side_output_generation", "false");
-    form.append("backend", String(parameters.backend ?? "hybrid-auto-engine"));
+    form.append("backend", String(parameters.backend ?? "hybrid-engine"));
+    form.append("effort", String(parameters.effort ?? "medium"));
     form.append("lang_list", String(parameters.language ?? "ch"));
     form.append("parse_method", String(parameters.parseMethod ?? "auto"));
     form.append("formula_enable", String(parameters.formulaEnable ?? true));

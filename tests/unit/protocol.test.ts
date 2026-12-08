@@ -128,6 +128,8 @@ describe("adapter descriptors", () => {
       ["openai-compatible.video-frames", "video.describe"],
       ["openai-compatible.video-generate", "video.generate"],
       ["mineru.v2", "document.parse"],
+      ["funasr.batch", "audio.transcribe"],
+      ["cosyvoice.preset", "audio.synthesize"],
     ];
     for (const [id, op] of expected) {
       expect(getDescriptor(id).operation).toBe(op);

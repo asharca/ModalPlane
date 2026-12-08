@@ -240,16 +240,24 @@ const mineruDescriptor: AdapterDescriptor = {
   outputs: ["document", "json", "image"],
   parameters: z.strictObject({
     backend: z
-      .enum([
-        "hybrid-auto-engine",
-        "pipeline",
-        "vlm-auto-engine",
-        "vlm-http-client",
-        "hybrid-http-client",
-      ])
-      .default("hybrid-auto-engine"),
+      .enum(["hybrid-engine", "pipeline", "vlm-engine", "hybrid-http-client", "vlm-http-client"])
+      .default("hybrid-engine"),
+    effort: z.enum(["medium", "high"]).default("medium"),
     language: z
-      .enum(["ch", "en", "ch_lite", "ch_server", "japan", "korean", "chinese_cht", "latin"])
+      .enum([
+        "ch",
+        "ch_server",
+        "korean",
+        "ta",
+        "te",
+        "ka",
+        "th",
+        "el",
+        "arabic",
+        "east_slavic",
+        "cyrillic",
+        "devanagari",
+      ])
       .default("ch"),
     parseMethod: z.enum(["auto", "ocr", "txt"]).default("auto"),
     formulaEnable: z.boolean().default(true),
@@ -257,6 +265,50 @@ const mineruDescriptor: AdapterDescriptor = {
     imageAnalysis: z.boolean().default(true),
     startPage: z.number().int().min(0).optional(),
     endPage: z.number().int().min(0).optional(),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const funasrBatchDescriptor: AdapterDescriptor = {
+  id: "funasr.batch",
+  operation: "audio.transcribe",
+  inputs: [
+    {
+      name: "audio",
+      label: "音频",
+      type: "asset",
+      required: true,
+      maxItems: 1,
+      maxBytes: 50 * MiB,
+      mimeTypes: [
+        "audio/mpeg",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/ogg",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/x-m4a",
+        "audio/mp4",
+        "audio/webm",
+      ],
+    },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({}),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const cosyvoicePresetDescriptor: AdapterDescriptor = {
+  id: "cosyvoice.preset",
+  operation: "audio.synthesize",
+  inputs: [{ name: "text", label: "朗读文本", type: "text", required: true, maxChars: 4000 }],
+  outputs: ["audio"],
+  parameters: z.strictObject({
+    voice: z.string().min(1).max(80).default("warm-companion"),
   }),
   replaySafe: false,
   supportsCancel: false,
@@ -275,6 +327,8 @@ export const descriptors: Readonly<Record<string, AdapterDescriptor>> = Object.f
     videoFramesDescriptor,
     videoGenerateDescriptor,
     mineruDescriptor,
+    funasrBatchDescriptor,
+    cosyvoicePresetDescriptor,
   ].map((descriptor) => [descriptor.id, descriptor]),
 );
 

@@ -24,6 +24,7 @@ interface ModelAdapter {
 
 - **流式资产输入与产物发射**：输入资产通过 `open()` 按流读取；产物通过 `context.emit({ kind, filename, mimeType, body })` 流式落盘并返回 `{ assetId }`，在任务成功提交事务前对外不可见。单任务最多发射 64 个产物（支持多图文档解析）。
 - **真实远端异步路径**：`mineru.v2` 与 `openai-compatible.video-generate` 在 `start()` 提交远端作业并校验同源回调 URL 后返回 `{ state: "waiting", handle, pollAfterSeconds }`，由 Worker 持久化 `tasks.remote_handle` 并通过 `pg-boss` 延迟投递后续作业调用 `resume()` 轮询与收集结果。
+- **本地专有服务适配**：`funasr.batch` 对接 FunASR `/transcribe` 表单接口，`cosyvoice.preset` 对接 CosyVoice `/inference_preset_stream` 流式 PCM 接口并结合 `x-audio-sample-rate` 封装为标准 RIFF/WAVE 音频；OpenAI 兼容推理模型在 `content` 为空而仅返回 `reasoning`/`reasoning_content` 时附带告警返回思考文本。
 - **视频抽帧隔离**：`openai-compatible.video-frames` 使用节点 `node:child_process` 调用受限白名单的 `ffprobe` / `ffmpeg`（`-protocol_whitelist file,pipe -format_whitelist mov,matroska -an`）在临时目录抽样最多 16 帧 JPEG 并始终在 `finally` 清理临时文件。
 - **超时上传清理**：Worker 启动及每 30 分钟运行 `cleanupStaleUploads`，将超过 2 小时的 `pending`/`uploading` 资产标为 `rejected` 并清除孤儿文件与 `.part` 临时文件。
 

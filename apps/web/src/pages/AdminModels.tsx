@@ -183,7 +183,7 @@ export function AdminModels() {
   if (user.role !== "admin") {
     return (
       <Card>
-        <CardContent className="pt-6">
+        <CardContent>
           <Empty
             title="需要管理员权限"
             detail="仅管理员账号可以查看或修改上游服务连接、加密密钥与模型部署目录。"
@@ -254,7 +254,7 @@ export function AdminModels() {
             </Button>
           </div>
 
-          <Card className="overflow-hidden">
+          <Card className="gap-0 overflow-hidden py-0">
             <CardContent className="p-0">
               {!deployments.length ? (
                 <Empty
@@ -387,8 +387,8 @@ export function AdminModels() {
 
           <div className="grid gap-4 md:grid-cols-2">
             {connections.map((conn) => (
-              <Card key={conn.id} size="compact">
-                <CardHeader className="flex flex-row items-start justify-between gap-2 pb-3">
+              <Card key={conn.id} size="compact" className="gap-0 py-0">
+                <CardHeader className="flex flex-row items-start justify-between gap-2 py-4">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <Plug className="size-4 text-accent" />
@@ -400,7 +400,7 @@ export function AdminModels() {
                   </div>
                   <LocalityBadge locality={conn.locality} />
                 </CardHeader>
-                <CardContent className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+                <CardContent className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-3 text-xs">
                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
                     <span>{conn.apiKeyConfigured ? "密钥已配置" : "无密钥"}</span>
                     <span>·</span>
@@ -455,7 +455,7 @@ export function AdminModels() {
             ))}
             {!connections.length && (
               <Card className="md:col-span-2">
-                <CardContent className="pt-6">
+                <CardContent>
                   <Empty
                     title="还没有在线服务连接"
                     detail="点击右上角“新增连接”配置 OpenAI 兼容地址或 MinerU 服务地址。"
@@ -528,8 +528,8 @@ export function AdminModels() {
               onChange={(v) => setConnForm({ ...connForm, baseUrl: v })}
             />
 
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-foreground">
+            <div className="flex flex-col gap-1.5">
+              <span className="block text-xs font-medium text-foreground">
                 服务位置（外部云端强制 HTTPS）
               </span>
               <AnimatedSelect
@@ -538,6 +538,7 @@ export function AdminModels() {
                 onValueChange={(v) =>
                   setConnForm({ ...connForm, locality: v as "local" | "external" })
                 }
+                className="block w-full"
               >
                 <AnimatedSelectTrigger className="w-full">
                   <AnimatedSelectValue />
@@ -653,8 +654,8 @@ export function AdminModels() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-foreground">适配器协议</span>
+            <div className="flex flex-col gap-1.5">
+              <span className="block text-xs font-medium text-foreground">适配器协议</span>
               <AnimatedSelect
                 value={depForm.adapter}
                 disabled={saveDep.isPending}
@@ -667,6 +668,7 @@ export function AdminModels() {
                     inputsConfig: {},
                   });
                 }}
+                className="block w-full"
               >
                 <AnimatedSelectTrigger className="w-full">
                   <AnimatedSelectValue />
@@ -690,7 +692,7 @@ export function AdminModels() {
                 required
                 disabled={saveDep.isPending}
                 value={depForm.model}
-                placeholder="如 gpt-4o / hybrid-auto-engine"
+                placeholder="如 qwen4 / hybrid-engine"
                 onChange={(v) => setDepForm({ ...depForm, model: v })}
               />
               <Input
@@ -703,8 +705,8 @@ export function AdminModels() {
             </div>
 
             {activeAdapter?.requiresConnection && (
-              <div className="space-y-1.5">
-                <span className="text-xs font-medium text-foreground">绑定服务连接</span>
+              <div className="flex flex-col gap-1.5">
+                <span className="block text-xs font-medium text-foreground">绑定服务连接</span>
                 {!connections.length ? (
                   <p className="flex items-center gap-1.5 text-xs text-amber-500">
                     <ShieldAlert className="size-3.5" />
@@ -715,6 +717,7 @@ export function AdminModels() {
                     value={depForm.connectionId}
                     disabled={saveDep.isPending}
                     onValueChange={(v) => setDepForm({ ...depForm, connectionId: v })}
+                    className="block w-full"
                   >
                     <AnimatedSelectTrigger className="w-full">
                       <AnimatedSelectValue placeholder="选择一个服务连接" />

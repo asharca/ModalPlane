@@ -260,7 +260,7 @@ export function Assets() {
         <ErrorNotice error={query.error} />
       ) : !items.length ? (
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <Empty
               title="没有匹配的文件资产"
               detail="点击右上角直接上传文件，或在工作台执行多模态任务自动保存产物。"
@@ -280,8 +280,12 @@ export function Assets() {
             const url = `/api/v1/assets/${asset.id}/download`;
 
             return (
-              <Card key={asset.id} size="compact" className="flex flex-col overflow-hidden">
-                <div className="relative flex h-36 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40">
+              <Card
+                key={asset.id}
+                size="compact"
+                className="flex flex-col gap-0 overflow-hidden py-0"
+              >
+                <div className="relative flex h-36 items-center justify-center overflow-hidden border-b border-border bg-muted/40">
                   {isImg ? (
                     <button
                       type="button"
@@ -303,7 +307,7 @@ export function Assets() {
                   </span>
                 </div>
 
-                <CardHeader className="pt-3 pb-1">
+                <CardHeader className="py-3">
                   <CardTitle className="truncate text-xs" title={asset.filename}>
                     {asset.filename}
                   </CardTitle>
@@ -313,7 +317,7 @@ export function Assets() {
                   </div>
                 </CardHeader>
 
-                <CardFooter className="mt-auto flex items-center justify-between gap-1 pt-2">
+                <CardFooter className="mt-auto flex items-center justify-between gap-1 pt-0 pb-3">
                   <div className="flex items-center gap-1">
                     {(isImg || isAudioOrVideo) && (
                       <Button
@@ -367,7 +371,7 @@ export function Assets() {
           })}
         </div>
       ) : (
-        <Card className="overflow-hidden">
+        <Card className="gap-0 overflow-hidden py-0">
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">

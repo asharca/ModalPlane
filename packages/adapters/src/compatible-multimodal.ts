@@ -18,6 +18,8 @@ const chatResponseSchema = z.object({
               z.array(z.object({ type: z.string(), text: z.string().optional() })),
             ])
             .nullable(),
+          reasoning: z.string().nullable().optional(),
+          reasoning_content: z.string().nullable().optional(),
         }),
       }),
     )
@@ -29,7 +31,7 @@ export async function callChatCompletions(
   context: AdapterContext,
   messages: unknown[],
   extra: Record<string, unknown> = {},
-): Promise<string> {
+): Promise<{ text: string; warnings: string[] }> {
   await context.progress("calling_model");
   const response = await providerFetch(deployment, context, "/chat/completions", {
     method: "POST",
@@ -39,7 +41,8 @@ export async function callChatCompletions(
   const raw = await readBoundedJson(response, MAX_JSON_BYTES);
   const parsed = chatResponseSchema.safeParse(raw);
   if (!parsed.success) throw new ProviderError("INVALID_PROVIDER_OUTPUT");
-  const content = parsed.data.choices[0]?.message.content;
+  const message = parsed.data.choices[0]?.message;
+  const content = message?.content;
   const text =
     typeof content === "string"
       ? content
@@ -49,8 +52,18 @@ export async function callChatCompletions(
             .map((part) => part.text ?? "")
             .join("")
         : "";
-  if (!text) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
-  return text;
+  if (text.trim()) return { text, warnings: [] };
+
+  const reasoning = (message?.reasoning_content ?? message?.reasoning ?? "").trim();
+  if (reasoning) {
+    return {
+      text: reasoning,
+      warnings: [
+        "模型仅返回了推理思考过程而未输出最终正文（常见于 maxTokens 过小时在思考阶段截断），请调大最大输出 Token 后重试。",
+      ],
+    };
+  }
+  throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
 }
 
 export const chatAdapter: ModelAdapter = {
@@ -69,14 +82,14 @@ export const chatAdapter: ModelAdapter = {
     if (typeof parameters.temperature === "number") extra.temperature = parameters.temperature;
     if (typeof parameters.maxTokens === "number") extra.max_tokens = parameters.maxTokens;
 
-    const answer = await callChatCompletions(deployment, context, messages, extra);
+    const { text, warnings } = await callChatCompletions(deployment, context, messages, extra);
     await context.emit({
       kind: "text",
       filename: "response.md",
       mimeType: "text/markdown",
-      body: new TextEncoder().encode(answer),
+      body: new TextEncoder().encode(text),
     });
-    return { state: "completed", warnings: [] };
+    return { state: "completed", warnings };
   },
 };
 
@@ -112,7 +125,7 @@ export const visionAdapter: ModelAdapter = {
     const extra: Record<string, unknown> = {};
     if (typeof parameters.maxTokens === "number") extra.max_tokens = parameters.maxTokens;
 
-    const answer = await callChatCompletions(
+    const { text, warnings } = await callChatCompletions(
       deployment,
       context,
       [{ role: "user", content }],
@@ -122,9 +135,9 @@ export const visionAdapter: ModelAdapter = {
       kind: "text",
       filename: "image-analysis.md",
       mimeType: "text/markdown",
-      body: new TextEncoder().encode(answer),
+      body: new TextEncoder().encode(text),
     });
-    return { state: "completed", warnings: [] };
+    return { state: "completed", warnings };
   },
 };
 
@@ -155,7 +168,7 @@ export const audioChatAdapter: ModelAdapter = {
     const extra: Record<string, unknown> = { modalities: ["text"] };
     if (typeof parameters.maxTokens === "number") extra.max_tokens = parameters.maxTokens;
 
-    const answer = await callChatCompletions(
+    const { text, warnings } = await callChatCompletions(
       deployment,
       context,
       [{ role: "user", content }],
@@ -165,9 +178,9 @@ export const audioChatAdapter: ModelAdapter = {
       kind: "text",
       filename: "audio-analysis.md",
       mimeType: "text/markdown",
-      body: new TextEncoder().encode(answer),
+      body: new TextEncoder().encode(text),
     });
-    return { state: "completed", warnings: [] };
+    return { state: "completed", warnings };
   },
 };
 

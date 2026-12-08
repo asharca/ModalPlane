@@ -112,15 +112,16 @@ export function Login() {
           <span className="grid size-8 place-items-center rounded-xl bg-primary/15 text-primary">
             <Layers3 className="size-4.5" />
           </span>
-          <span>ModalPlane</span>
-          <span className="text-accent">.</span>
+          <span>
+            ModalPlane<span className="text-accent">.</span>
+          </span>
         </div>
 
-        <div className="max-w-lg space-y-6">
+        <div className="max-w-xl space-y-6">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-[10px] font-medium tracking-[0.16em] text-accent uppercase">
             Unified Multimodal Workbench
           </div>
-          <h1 className="text-4xl font-semibold tracking-tight text-foreground xl:text-5xl xl:leading-[1.15]">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl xl:text-[2.6rem] xl:leading-[1.18]">
             统一连接所有模态，
             <br />
             让输入与产物自由流转。
@@ -148,7 +149,7 @@ export function Login() {
 
       <section className="flex items-center justify-center p-6 sm:p-10">
         <Card className="w-full max-w-md border-border/80 bg-card/90 shadow-lg">
-          <CardHeader className="space-y-1.5">
+          <CardHeader>
             <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-primary lg:hidden">
               <Layers3 className="size-4" />
               ModalPlane
@@ -173,8 +174,10 @@ export function Login() {
                     <KeyRound className="size-4" />
                     使用 {sso.name} 登录
                   </Button>
-                  <div className="relative py-1 text-center text-[11px] text-muted-foreground">
-                    <span className="bg-card px-2">或使用邮箱密码</span>
+                  <div className="flex items-center gap-3 py-1 text-[11px] text-muted-foreground">
+                    <span className="h-px flex-1 bg-border" />
+                    <span>或使用邮箱密码</span>
+                    <span className="h-px flex-1 bg-border" />
                   </div>
                 </>
               )}
@@ -193,6 +196,7 @@ export function Login() {
                 label="邮箱"
                 type="email"
                 autoComplete="email"
+                placeholder="name@example.com"
                 value={watch("email")}
                 {...register("email", { required: true })}
                 onChange={(value) => setValue("email", value, { shouldValidate: true })}
@@ -202,6 +206,7 @@ export function Login() {
                 label="密码"
                 type="password"
                 autoComplete={mode === "login" ? "current-password" : "new-password"}
+                placeholder="输入登录密码"
                 value={watch("password")}
                 error={errors.password ? "注册密码至少 12 个字符。" : undefined}
                 {...register("password", {

@@ -65,8 +65,8 @@ export function Settings() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-2.5 pb-3">
+        <Card className="gap-4 py-5">
+          <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Database className="size-5 text-accent" />
             <CardTitle className="text-sm">方式一：管理员在线管理（推荐）</CardTitle>
           </CardHeader>
@@ -82,8 +82,8 @@ export function Settings() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-2.5 pb-3">
+        <Card className="gap-4 py-5">
+          <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Terminal className="size-5 text-accent" />
             <CardTitle className="text-sm">方式二：静态配置 config/models.local.json</CardTitle>
           </CardHeader>
@@ -96,8 +96,8 @@ export function Settings() {
   "id": "local-mineru",
   "name": "MinerU 文档解析",
   "adapter": "mineru.v2",
-  "model": "hybrid-auto-engine",
-  "revision": "mineru-3.x",
+  "model": "hybrid-engine",
+  "revision": "3.4.4",
   "locality": "local",
   "enabled": true,
   "baseUrl": "http://127.0.0.1:8001",
@@ -106,8 +106,8 @@ export function Settings() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-2.5 pb-3">
+        <Card className="gap-4 py-5">
+          <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Blocks className="size-5 text-accent" />
             <CardTitle className="text-sm">支持的统一多模态适配器</CardTitle>
           </CardHeader>
@@ -117,17 +117,17 @@ export function Settings() {
               （PDF/Office/图片文档解析，异步轮询与提取图片入库）、
               <code>openai-compatible.vision</code>（图像理解）、
               <code>openai-compatible.image-generate</code>（文生图/图生图）、
-              <code>openai-compatible.transcription</code>（语音转写）、
+              <code>openai-compatible.transcription</code> / <code>funasr.batch</code>（语音转写）、
               <code>openai-compatible.audio-chat</code>（音频理解）、
-              <code>openai-compatible.speech</code>（TTS 合成）、
+              <code>openai-compatible.speech</code> / <code>cosyvoice.preset</code>（TTS 合成）、
               <code>openai-compatible.video-frames</code>（FFmpeg 抽帧理解）、
               <code>openai-compatible.video-generate</code>（异步视频生成）。
             </p>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-2.5 pb-3">
+        <Card className="gap-4 py-5">
+          <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Workflow className="size-5 text-accent" />
             <CardTitle className="text-sm">执行队列与安全边界</CardTitle>
           </CardHeader>
