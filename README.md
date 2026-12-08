@@ -8,7 +8,7 @@
 ## 已实现能力
 
 - **beUI 统一工作台**（基于 `https://asharca.github.io/ui/llms.txt`）：
-  - `WorkspaceShell` + `WorkspaceSidebar` + `WorkspaceTabBar` 多标签工作区与 `⌘K` 快捷命令面板；
+  - `WorkspaceShell` + `WorkspaceSidebar` 侧栏工作区与 `⌘K` 快捷命令面板；
   - 明暗主题视图切换（`ThemeToggle`）、全局 `AnimatedToastStack`、图片灯箱（`ImageViewer`）、进度动效（`AIThinkingLoader` / `ImageGeneration`）；
   - 统一多模态工作台、任务中心（搜索/过滤/取消/删除）、富媒体任务详情（Markdown 渲染、JSON、图片画廊、Range 音视频播放、产物一键复用送回工作台）、网格/列表资产库、模型目录、管理员连接与部署管理页。
 - **全模态适配器矩阵**（全部由 `@modalplane/adapters/descriptors` 发布能力描述）：

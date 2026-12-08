@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatedSidebarTrigger, useAnimatedSidebar } from "@/components/motion/animated-sidebar";
 import { Button } from "@/components/motion/button";
@@ -32,7 +32,6 @@ import {
   WorkspaceSidebar,
   type WorkspaceSidebarGroup,
 } from "@/components/workspace/workspace-sidebar";
-import { type WorkspaceTab, WorkspaceTabBar } from "@/components/workspace/workspace-tab-bar";
 import { formatBytes, request } from "@/lib/api.ts";
 import { authClient } from "@/lib/auth.ts";
 import { operationCatalog } from "@/lib/operations.ts";
@@ -40,49 +39,15 @@ import { useTheme } from "@/lib/theme.tsx";
 import { useToast } from "@/lib/toast.tsx";
 import { useUser } from "@/lib/user.ts";
 
-type RouteMeta = {
-  id: string;
-  title: string;
-  icon: ReactNode;
-  pinned?: boolean;
-};
-
-const STATIC_ROUTES: RouteMeta[] = [
-  {
-    id: "/workspace",
-    title: "多模态工作台",
-    icon: <Sparkles className="size-3.5" />,
-    pinned: true,
-  },
-  { id: "/tasks", title: "任务中心", icon: <ListChecks className="size-3.5" /> },
-  { id: "/assets", title: "媒体资产库", icon: <FolderOpen className="size-3.5" /> },
-  { id: "/models", title: "模型目录", icon: <Boxes className="size-3.5" /> },
-  { id: "/keys", title: "API 密钥", icon: <KeyRound className="size-3.5" /> },
-  { id: "/admin/models", title: "模型配置管理", icon: <SlidersHorizontal className="size-3.5" /> },
-  { id: "/settings", title: "部署与配额", icon: <Settings2 className="size-3.5" /> },
-];
-
-function routeMetaFor(pathname: string): RouteMeta {
-  const exact = STATIC_ROUTES.find((r) => pathname === r.id);
-  if (exact) return exact;
-  if (pathname.startsWith("/tasks/")) {
-    const shortId = pathname.slice("/tasks/".length, "/tasks/".length + 8);
-    return {
-      id: pathname,
-      title: `任务 ${shortId}`,
-      icon: <ListChecks className="size-3.5" />,
-    };
-  }
-  return STATIC_ROUTES[0];
-}
-
 function SidebarFooterContent({
   compact,
   onNavigate,
+  onOpenCommand,
   onLogout,
 }: {
   compact: boolean;
   onNavigate: (to: string) => void;
+  onOpenCommand: () => void;
   onLogout: () => void;
 }) {
   const user = useUser();
@@ -94,6 +59,45 @@ function SidebarFooterContent({
 
   return (
     <div className="flex w-full flex-col gap-2">
+      {!compact ? (
+        <div className="hidden items-center gap-1.5 md:flex">
+          <button
+            type="button"
+            onClick={onOpenCommand}
+            className="flex h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border bg-background/60 px-2.5 text-[11px] text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Command className="size-3 shrink-0" />
+              <span className="truncate">快捷跳转</span>
+            </span>
+            <kbd className="shrink-0 rounded bg-muted px-1 text-[10px]">⌘K</kbd>
+          </button>
+          <ThemeToggle
+            variant="circle-blur"
+            start="bottom-left"
+            className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-background/60 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+            iconClassName="size-4"
+          />
+        </div>
+      ) : (
+        <div className="hidden flex-col items-center gap-1 md:flex">
+          <button
+            type="button"
+            aria-label="快捷跳转"
+            title="快捷跳转 (⌘K)"
+            onClick={onOpenCommand}
+            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Command className="size-4" />
+          </button>
+          <ThemeToggle
+            variant="circle-blur"
+            start="bottom-left"
+            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+            iconClassName="size-4"
+          />
+        </div>
+      )}
       {!compact && (
         <div className="rounded-lg border border-border bg-background/60 px-2.5 py-2">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
@@ -203,11 +207,13 @@ function SidebarBridge({
   groups,
   activeId,
   onSelect,
+  onOpenCommand,
   onLogout,
 }: {
   groups: WorkspaceSidebarGroup[];
   activeId: string;
   onSelect: (id: string) => void;
+  onOpenCommand: () => void;
   onLogout: () => void;
 }) {
   const { open, isMobile } = useAnimatedSidebar();
@@ -226,6 +232,7 @@ function SidebarBridge({
         <SidebarFooterContent
           compact={!open && !isMobile}
           onNavigate={onSelect}
+          onOpenCommand={onOpenCommand}
           onLogout={onLogout}
         />
       }
@@ -262,24 +269,10 @@ export function Layout() {
     [activeTasksQuery.data],
   );
 
-  const [tabs, setTabs] = useState<WorkspaceTab[]>(() => [
-    STATIC_ROUTES[0],
-    STATIC_ROUTES[1],
-    STATIC_ROUTES[2],
-  ]);
-
-  const currentTabId = useMemo(() => {
+  const currentPath = useMemo(() => {
     if (location.pathname === "/workspace" || location.pathname === "/") return "/workspace";
     return location.pathname;
   }, [location.pathname]);
-
-  useEffect(() => {
-    const meta = routeMetaFor(currentTabId);
-    setTabs((prev) => {
-      if (prev.some((t) => t.id === meta.id)) return prev;
-      return [...prev, meta];
-    });
-  }, [currentTabId]);
 
   const selectDestination = (dest: string) => {
     if (dest === "/docs") {
@@ -287,38 +280,6 @@ export function Layout() {
       return;
     }
     navigate(dest);
-  };
-
-  const closeTab = (id: string) => {
-    const idx = tabs.findIndex((t) => t.id === id);
-    const target = tabs[idx];
-    if (!target || target.pinned || tabs.length <= 1) return;
-    const remaining = tabs.filter((t) => t.id !== id);
-    setTabs(remaining);
-    if (currentTabId === id) {
-      const next = remaining[Math.min(idx, remaining.length - 1)];
-      if (next) navigate(next.id);
-    }
-  };
-
-  const reorderTabs = (sourceId: string, targetId: string) => {
-    setTabs((prev) => {
-      const next = [...prev];
-      const a = next.findIndex((t) => t.id === sourceId);
-      const b = next.findIndex((t) => t.id === targetId);
-      if (a < 0 || b < 0 || Boolean(next[a].pinned) !== Boolean(next[b].pinned)) return prev;
-      const [moved] = next.splice(a, 1);
-      next.splice(b, 0, moved);
-      return next;
-    });
-  };
-
-  const pinTab = (id: string, pinned: boolean) => {
-    setTabs((prev) =>
-      prev
-        .map((t) => (t.id === id ? { ...t, pinned } : t))
-        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
-    );
   };
 
   const logout = async () => {
@@ -458,7 +419,7 @@ export function Layout() {
     return [...ops, ...navItems];
   }, [modelsQuery.data?.items, navigate, setTheme, theme, user.role]);
 
-  const activeNavId = currentTabId.startsWith("/tasks/") ? "/tasks" : currentTabId;
+  const activeNavId = currentPath.startsWith("/tasks/") ? "/tasks" : currentPath;
 
   return (
     <>
@@ -470,6 +431,7 @@ export function Layout() {
             groups={groups}
             activeId={activeNavId}
             onSelect={selectDestination}
+            onOpenCommand={() => setCommandOpen(true)}
             onLogout={() => {
               void logout();
             }}
@@ -502,38 +464,6 @@ export function Layout() {
               />
             </div>
           </>
-        }
-        tabBar={
-          <WorkspaceTabBar
-            tabs={tabs}
-            activeTabId={currentTabId}
-            onSelect={(id) => navigate(id)}
-            onClose={closeTab}
-            onReorder={reorderTabs}
-            onPinnedChange={pinTab}
-            onNewTab={() => navigate("/workspace")}
-            actions={
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="hidden h-7 gap-1.5 rounded-lg border border-border px-2.5 text-[11px] text-muted-foreground sm:inline-flex"
-                  onClick={() => setCommandOpen(true)}
-                >
-                  <Command className="size-3" />
-                  <span>快捷跳转</span>
-                  <kbd className="rounded bg-muted px-1 text-[10px]">⌘K</kbd>
-                </Button>
-                <ThemeToggle
-                  variant="circle-blur"
-                  start="top-right"
-                  className="hidden size-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:grid"
-                  iconClassName="size-4"
-                />
-              </div>
-            }
-          />
         }
         footer={
           <div className="flex h-8 items-center justify-between gap-2 border-t border-border/60 px-5 text-[11px] text-muted-foreground">
