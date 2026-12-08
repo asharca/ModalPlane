@@ -95,6 +95,15 @@ describe("single sign-on configuration", () => {
     expect(() =>
       readEnvironment({ ...base, ...oidc, OIDC_ISSUER: "http://sso.example.test/realms/main" }),
     ).toThrow(/HTTPS/));
+  it("enables SSO sign-up by default while allowing explicit opt-out", () => {
+    expect(readEnvironment({ ...base, ...oidc }).OIDC_ALLOW_SIGN_UP).toBe(true);
+    expect(readEnvironment({ ...base, ...oidc, OIDC_ALLOW_SIGN_UP: "" }).OIDC_ALLOW_SIGN_UP).toBe(
+      true,
+    );
+    expect(
+      readEnvironment({ ...base, ...oidc, OIDC_ALLOW_SIGN_UP: "false" }).OIDC_ALLOW_SIGN_UP,
+    ).toBe(false);
+  });
 });
 
 describe("adapter descriptors", () => {

@@ -58,17 +58,17 @@ function WorkspaceNavigationItem({ item, activeId, onSelect, compact }: {
       ariaExpanded={children ? !compact && expanded : undefined}
       onSelect={() => children ? setExpanded((current) => compact || !current) : onSelect?.(item.id)}
       href={children ? undefined : item.href} icon={item.icon} badge={item.badge} disabled={item.disabled}
-      className={cn("min-h-9 gap-2 overflow-visible rounded-lg px-2 text-xs [&>span:first-child:not([aria-hidden])]:rounded-lg [&>span[aria-hidden=true]]:size-5 [&_svg]:size-[18px] [&>span.absolute]:bg-[var(--workspace-surface,var(--background))]", activeChild && !compact && "bg-foreground/5 text-foreground")}
+      className={cn("min-h-8 gap-2 overflow-visible rounded-lg px-2 text-xs [&>span:first-child:not([aria-hidden])]:rounded-lg [&>span[aria-hidden=true]]:size-5 [&_svg]:size-4 [&>span.absolute]:bg-[var(--workspace-surface,var(--background))]", activeChild && !compact && "bg-foreground/5 text-foreground")}
     >
       {item.label}
     </AnimatedSidebarMenuButton>
     {children && <div inert={compact || !expanded || item.disabled} aria-hidden={compact || !expanded || item.disabled}>
-      <AnimatedSidebarMenuSub open={expanded} className="ml-4 gap-1 border-foreground/10 pl-3">
+      <AnimatedSidebarMenuSub open={expanded} className="ml-4 gap-0.5 border-foreground/10 pl-3">
         {children.map((child) => <AnimatedSidebarMenuSubItem key={child.id}>
           <AnimatedSidebarMenuSubButton href={child.href} icon={child.icon}
             disabled={item.disabled || child.disabled} isActive={activeId === child.id}
             onSelect={() => onSelect?.(child.id)}
-            className={cn("min-h-9 [&_svg]:size-3.5", activeId === child.id && "bg-[var(--workspace-surface,var(--background))] font-medium hover:bg-[var(--workspace-surface,var(--background))]")}
+            className={cn("min-h-8 [&_svg]:size-3.5", activeId === child.id && "bg-[var(--workspace-surface,var(--background))] font-medium hover:bg-[var(--workspace-surface,var(--background))]")}
           >
             <span className="flex min-w-0 items-center gap-2"><span className="truncate">{child.label}</span>{child.badge != null && <span className="ml-auto shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">{child.badge}</span>}</span>
           </AnimatedSidebarMenuSubButton>
@@ -107,10 +107,10 @@ export function WorkspaceSidebar({ groups, activeId, onSelect, title = "工作�
   };
   return <AnimatedSidebar ariaLabel={`${title}导航`} variant="inset"
     className={cn(!isMobile && "h-full", className)} panelClassName="static m-0 h-full rounded-none bg-transparent">
-    <AnimatedSidebarHeader className="px-3.5 pt-2 pb-0">
+    <AnimatedSidebarHeader className="px-2.5 pt-2 pb-0">
       <motion.div
         initial={false}
-        animate={{ height: compact ? 36 : 64 }}
+        animate={{ height: compact ? 36 : 44 }}
         transition={transition}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -167,13 +167,13 @@ export function WorkspaceSidebar({ groups, activeId, onSelect, title = "工作�
         )}
       </motion.div>
     </AnimatedSidebarHeader>
-    <AnimatedSidebarContent className="gap-6 px-3.5 py-3 [scrollbar-width:none]">
+    <AnimatedSidebarContent className="gap-2 px-2.5 py-2 [scrollbar-width:none]">
       {groups.map((group) => <AnimatedSidebarGroup key={group.id} role="group" aria-label={group.title} className="px-0 py-0">
-        <AnimatedSidebarMenu className="gap-1">
+        <AnimatedSidebarMenu className="gap-0.5">
           {group.items.map((item) => <WorkspaceNavigationItem key={item.id} item={item} activeId={activeId} onSelect={onSelect} compact={compact} />)}
         </AnimatedSidebarMenu>
       </AnimatedSidebarGroup>)}
     </AnimatedSidebarContent>
-    {footer && <AnimatedSidebarFooter className="mx-3.5 w-auto border-t border-border/60 px-0 pt-3 pb-3">{footer}</AnimatedSidebarFooter>}
+    {footer && <AnimatedSidebarFooter className="mx-2.5 w-auto border-t border-border/60 px-0 pt-2 pb-2">{footer}</AnimatedSidebarFooter>}
   </AnimatedSidebar>;
 }

@@ -36,6 +36,10 @@ export const envSchema = z.object({
   OIDC_CLIENT_ID: optionalEnv(z.string()),
   OIDC_CLIENT_SECRET: optionalEnv(z.string()),
   OIDC_PROVIDER_NAME: z.string().min(1).max(40).default("SSO"),
+  OIDC_ALLOW_SIGN_UP: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    booleanEnv.default(true),
+  ),
 });
 export type Environment = z.infer<typeof envSchema>;
 export function readEnvironment(source: NodeJS.ProcessEnv = process.env): Environment {

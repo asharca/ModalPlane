@@ -58,13 +58,13 @@ function SidebarFooterContent({
   );
 
   return (
-    <div className="flex w-full flex-col gap-2">
+    <div className="flex w-full flex-col gap-1.5">
       {!compact ? (
         <div className="hidden items-center gap-1.5 md:flex">
           <button
             type="button"
             onClick={onOpenCommand}
-            className="flex h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border bg-background/60 px-2.5 text-[11px] text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-7 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="flex min-w-0 items-center gap-1.5">
               <Command className="size-3 shrink-0" />
@@ -75,38 +75,38 @@ function SidebarFooterContent({
           <ThemeToggle
             variant="circle-blur"
             start="bottom-left"
-            className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-background/60 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-            iconClassName="size-4"
+            className="grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-background/60 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+            iconClassName="size-3.5"
           />
         </div>
       ) : (
-        <div className="hidden flex-col items-center gap-1 md:flex">
+        <div className="hidden flex-col items-center gap-0.5 md:flex">
           <button
             type="button"
             aria-label="快捷跳转"
             title="快捷跳转 (⌘K)"
             onClick={onOpenCommand}
-            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid h-8 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Command className="size-4" />
           </button>
           <ThemeToggle
             variant="circle-blur"
             start="bottom-left"
-            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+            className="grid h-8 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
             iconClassName="size-4"
           />
         </div>
       )}
       {!compact && (
-        <div className="rounded-lg border border-border bg-background/60 px-2.5 py-2">
+        <div className="rounded-lg border border-border bg-background/60 px-2 py-1.5">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
             <span>存储空间</span>
             <span className="tabular-nums">
               {formatBytes(user.quotas.storageBytes)} / {formatBytes(user.quotas.maxStorageBytes)}
             </span>
           </div>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-accent transition-[width]"
               style={{ width: `${Math.max(2, ratio)}%` }}
@@ -119,9 +119,11 @@ function SidebarFooterContent({
           <button
             type="button"
             aria-label="账户与空间菜单"
-            className="flex h-9 w-full items-center gap-2 overflow-hidden rounded-lg px-1 py-1 text-left outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
+            className={`flex h-8 w-full items-center overflow-hidden rounded-lg px-1 py-1 text-left outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring ${
+              compact ? "justify-center" : "gap-2"
+            }`}
           >
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent/15 text-xs font-semibold text-accent">
+            <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-accent/15 text-[11px] font-semibold text-accent">
               {user.name.slice(0, 1).toUpperCase()}
             </span>
             {!compact && (
@@ -295,8 +297,8 @@ export function Layout() {
   const groups: WorkspaceSidebarGroup[] = useMemo(() => {
     const base: WorkspaceSidebarGroup[] = [
       {
-        id: "studio",
-        title: "创作与执行",
+        id: "navigation",
+        title: "主导航",
         items: [
           { id: "/workspace", label: "多模态工作台", icon: <Sparkles className="size-4" /> },
           {
@@ -306,12 +308,6 @@ export function Layout() {
             badge: activeTaskCount > 0 ? String(activeTaskCount) : undefined,
           },
           { id: "/assets", label: "媒体资产库", icon: <FolderOpen className="size-4" /> },
-        ],
-      },
-      {
-        id: "platform",
-        title: "模型与系统",
-        items: [
           { id: "/models", label: "模型目录", icon: <Boxes className="size-4" /> },
           { id: "/keys", label: "API 密钥", icon: <KeyRound className="size-4" /> },
           { id: "/docs", label: "API 文档", icon: <BookOpen className="size-4" /> },
@@ -426,6 +422,7 @@ export function Layout() {
       <WorkspaceShell
         className="h-dvh"
         defaultOpen
+        style={{ "--sidebar-width": "12.5rem", "--sidebar-width-icon": "3.5rem" }}
         sidebar={
           <SidebarBridge
             groups={groups}

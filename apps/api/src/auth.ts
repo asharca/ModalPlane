@@ -29,9 +29,9 @@ export function createAuth(db: Database, env: Environment) {
       maxPasswordLength: 128,
       disableSignUp: !env.ALLOW_SIGN_UP,
     },
-    // Anyone can register at the identity provider, so SSO never creates accounts while sign-up is closed:
-    // an administrator creates the account, and the first SSO login with the same verified email links it.
-    // Closed sign-up means every local account is administrator-made, so it need not be verified locally.
+    // Local email/password sign-up is controlled by ALLOW_SIGN_UP, whereas SSO auto-provisioning
+    // is controlled independently by OIDC_ALLOW_SIGN_UP (requiring a verified email from the IdP).
+    // When local sign-up is closed, existing local accounts are administrator-made and can link cleanly on first SSO login.
     account: { accountLinking: { requireLocalEmailVerified: env.ALLOW_SIGN_UP } },
     plugins: [
       apiKey({
@@ -61,7 +61,7 @@ export function createAuth(db: Database, env: Environment) {
                   scopes: ["openid", "profile", "email"],
                   requireIdTokenVerification: true,
                   requireEmailVerification: true,
-                  disableSignUp: !env.ALLOW_SIGN_UP,
+                  disableSignUp: !(env.ALLOW_SIGN_UP || env.OIDC_ALLOW_SIGN_UP),
                   disableProviderLogout: true,
                 },
               ],
