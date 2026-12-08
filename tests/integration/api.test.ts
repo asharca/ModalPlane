@@ -762,6 +762,78 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
     const readPdfAsset = await callTool(aliceKey.key, "read_asset", { assetId: pdfAsset.id });
     const parsedPdfRead = JSON.parse(readPdfAsset.content[0].text!);
     expect(parsedPdfRead.downloadPath).toBe(`/api/v1/assets/${pdfAsset.id}/download`);
+    expect(parsedPdfRead.presignedDownloadUrl).toContain("?token=");
+
+    // Out-of-band presigned upload & download workflow
+    const slotRes = await callTool(aliceKey.key, "create_upload_slot", {
+      filename: "oob-presigned.pdf",
+      byteSize: Buffer.byteLength("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n"),
+    });
+    expect(slotRes.isError).not.toBe(true);
+    const slotData = JSON.parse(slotRes.content[0].text!) as {
+      asset: { id: string; status: string };
+      presignedUploadUrl: string;
+    };
+    expect(slotData.asset.status).toBe("pending");
+    const uploadTokenPath = `${new URL(slotData.presignedUploadUrl).pathname}${new URL(slotData.presignedUploadUrl).search}`;
+    const oobPdfBytes = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n";
+
+    // Upload token cannot be abused on download or other /api/v1 endpoints
+    expect(
+      (
+        await app.request(
+          `/api/v1/assets/${slotData.asset.id}/download${new URL(slotData.presignedUploadUrl).search}`,
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (await app.request(`/api/v1/tasks${new URL(slotData.presignedUploadUrl).search}`)).status,
+    ).toBe(401);
+
+    // Unauthenticated HTTP PUT with presigned upload URL succeeds and finalizes asset
+    const oobPut = await app.request(uploadTokenPath, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: oobPdfBytes,
+    });
+    expect(oobPut.status).toBe(200);
+    expect(((await oobPut.json()) as { status: string }).status).toBe("ready");
+
+    // Replaying the same presigned upload URL fails with 409 (single-use)
+    const oobReplay = await app.request(uploadTokenPath, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: oobPdfBytes,
+    });
+    expect(oobReplay.status).toBe(409);
+
+    // Presigned download URL from read_asset works without Authorization header + supports Range
+    const readOob = await callTool(aliceKey.key, "read_asset", { assetId: slotData.asset.id });
+    const oobMeta = JSON.parse(readOob.content[0].text!) as { presignedDownloadUrl: string };
+    const dlUrl = new URL(oobMeta.presignedDownloadUrl);
+    const dlPath = `${dlUrl.pathname}${dlUrl.search}`;
+
+    // Download token cannot be abused on upload or /api/v1/tasks
+    expect(
+      (
+        await app.request(`/api/v1/uploads/${slotData.asset.id}/content${dlUrl.search}`, {
+          method: "PUT",
+        })
+      ).status,
+    ).toBe(401);
+    expect((await app.request(`/api/v1/tasks${dlUrl.search}`)).status).toBe(401);
+
+    const oobGet = await app.request(dlPath);
+    expect(oobGet.status).toBe(200);
+    expect(await oobGet.text()).toBe(oobPdfBytes);
+
+    const oobRange = await app.request(dlPath, { headers: { Range: "bytes=0-3" } });
+    expect(oobRange.status).toBe(206);
+    expect(await oobRange.text()).toBe("%PDF");
+
+    // Clean up out-of-band asset
+    const delOob = await callTool(aliceKey.key, "delete_asset", { assetId: slotData.asset.id });
+    expect(delOob.isError).not.toBe(true);
 
     // submit_task + worker processing + get_task(includeEvents)
     const submitted = await callTool(aliceKey.key, "submit_task", {

@@ -1,0 +1,14 @@
+{
+  "name": "@modalplane/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Node.js CLI for ModalPlane unified multimodal workflows.",
+  "license": "MIT",
+  "bin": {
+    "modalplane": "./modalplane.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -169,10 +169,25 @@ export function Keys() {
           2,
         ),
         "",
-        "# 已提供工具（11 个）与只读资源（2 个）：",
+        "# 已提供工具（12 个）与只读资源（2 个）：",
         "# - 账户与模型：get_account_info, list_models, modalplane://models, modalplane://account",
-        "# - 私有资产：upload_asset, list_assets, read_asset, delete_asset",
+        "# - 私有资产与带外传输：create_upload_slot（大文件预签名直传 URL）, upload_asset（小文件内联）, list_assets, read_asset（含 presignedDownloadUrl）, delete_asset",
         "# - 多模态任务：submit_task（可选 waitSeconds 等待终态）, list_tasks, get_task, cancel_task, delete_task",
+      ].join("\n"),
+      cli: [
+        "# 零依赖 Node 22+ CLI（仓库内 packages/cli/modalplane.mjs 或 ToolPlane 插件 modalplane-cli）",
+        `export MODALPLANE_BASE_URL="${origin}"`,
+        `export MODALPLANE_API_KEY="${credentialPlaceholder}"`,
+        "",
+        "# 1) 查看账户配额与可用模型",
+        "node packages/cli/modalplane.mjs models --json",
+        "",
+        "# 2) 直接流式上传本地文件并执行多模态任务（自动等待终态并下载产物到目录）",
+        "node packages/cli/modalplane.mjs run document.parse \\",
+        `  --deployment ${sampleDocModel} \\`,
+        "  --file document=./report.pdf \\",
+        "  --save-dir ./out-report \\",
+        "  --json",
       ].join("\n"),
     }),
     [credentialPlaceholder, origin, sampleDocModel, sampleTextModel],
@@ -425,13 +440,14 @@ export function Keys() {
           <Tabs defaultValue="mcp" variant="pill">
             <TabsList>
               <TabsTrigger value="mcp">MCP 接入</TabsTrigger>
+              <TabsTrigger value="cli">CLI 命令行</TabsTrigger>
               <TabsTrigger value="models">获取模型列表</TabsTrigger>
               <TabsTrigger value="text">文本推理任务</TabsTrigger>
               <TabsTrigger value="upload">文件上传与解析</TabsTrigger>
               <TabsTrigger value="python">Python 示例</TabsTrigger>
             </TabsList>
 
-            {(["mcp", "models", "text", "upload", "python"] as const).map((tabKey) => (
+            {(["mcp", "cli", "models", "text", "upload", "python"] as const).map((tabKey) => (
               <TabsContent key={tabKey} value={tabKey} className="mt-4">
                 <div className="relative rounded-xl border border-border bg-muted/40">
                   <Button

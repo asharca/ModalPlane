@@ -24,6 +24,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { createPresignedAssetToken } from "./presign.ts";
 import {
   allocateUserAsset,
   assetDto,
@@ -46,6 +47,7 @@ import {
 export const MCP_TOOL_NAMES = [
   "get_account_info",
   "list_models",
+  "create_upload_slot",
   "upload_asset",
   "list_assets",
   "read_asset",
@@ -277,11 +279,53 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
   );
 
   server.registerTool(
+    "create_upload_slot",
+    {
+      title: "Create Presigned Out-of-Band Upload Slot",
+      description:
+        "Reserve a private upload slot up to MAX_UPLOAD_BYTES and return a short-lived presigned PUT URL so large binary files can stream directly out-of-band without base64 or model context bloat.",
+      inputSchema: {
+        filename: z.string().min(1).max(180).describe("File name with extension"),
+        byteSize: z.number().int().positive().describe("Exact byte length of the file to upload"),
+      },
+      annotations: { destructiveHint: false, openWorldHint: false },
+    },
+    (args) =>
+      runTool(async () => {
+        const asset = await allocateUserAsset(db, env, ownerId, {
+          filename: args.filename,
+          byteSize: args.byteSize,
+          status: "pending",
+        });
+        const uploadPath = `/api/v1/uploads/${asset.id}/content`;
+        const { token, expiresAt } = createPresignedAssetToken(env.BETTER_AUTH_SECRET, {
+          purpose: "upload",
+          assetId: asset.id,
+          ownerId,
+          byteSize: asset.byteSize,
+          ttlSeconds: 300,
+        });
+        const presignedUploadUrl = `${env.WEB_ORIGIN}${uploadPath}?token=${encodeURIComponent(token)}`;
+        return {
+          asset: assetDto(asset),
+          method: "PUT",
+          uploadPath,
+          uploadUrl: `${env.WEB_ORIGIN}${uploadPath}`,
+          presignedUploadUrl,
+          expiresAt,
+          headers: { "Content-Type": "application/octet-stream" },
+          curlExample: `curl -fsS -X PUT -H "Content-Type: application/octet-stream" --data-binary @<file> "${presignedUploadUrl}"`,
+          note: "Stream the exact byteSize directly to presignedUploadUrl via HTTP PUT (single-use, no Bearer header required), then pass asset.id to submit_task.",
+        };
+      }),
+  );
+
+  server.registerTool(
     "upload_asset",
     {
       title: "Upload Private Asset",
       description:
-        "Upload a private asset using base64 bytes (PDF/Office/image/audio/video) or UTF-8 textContent (.txt/.md/.json).",
+        "Upload small private assets using base64 bytes (<= 16 MiB, prefer create_upload_slot for binary files over a few hundred KB) or UTF-8 textContent (.txt/.md/.json).",
       inputSchema: {
         filename: z.string().min(1).max(180).describe("File name with extension"),
         contentBase64: z
@@ -425,6 +469,17 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
           const mime = asset.mimeType ?? "application/octet-stream";
           const snapshot = assetDto(asset);
           const downloadPath = `/api/v1/assets/${asset.id}/download`;
+          const downloadUrl = `${env.WEB_ORIGIN}${downloadPath}`;
+          const { token: downloadToken, expiresAt: presignedExpiresAt } = createPresignedAssetToken(
+            env.BETTER_AUTH_SECRET,
+            {
+              purpose: "download",
+              assetId: asset.id,
+              ownerId,
+              ttlSeconds: 300,
+            },
+          );
+          const presignedDownloadUrl = `${downloadUrl}?token=${encodeURIComponent(downloadToken)}`;
 
           if (mime.startsWith("text/") || mime === "application/json") {
             const limit = args.maxBytes ?? 262_144;
@@ -441,6 +496,9 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
                   {
                     asset: snapshot,
                     downloadPath,
+                    downloadUrl,
+                    presignedDownloadUrl,
+                    presignedExpiresAt,
                     encoding: "utf-8",
                     truncated,
                     content: buffer.toString("utf8"),
@@ -468,7 +526,17 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
               { type: "image" as const, data: buffer.toString("base64"), mimeType: mime },
               {
                 type: "text" as const,
-                text: JSON.stringify({ asset: snapshot, downloadPath }, null, 2),
+                text: JSON.stringify(
+                  {
+                    asset: snapshot,
+                    downloadPath,
+                    downloadUrl,
+                    presignedDownloadUrl,
+                    presignedExpiresAt,
+                  },
+                  null,
+                  2,
+                ),
               },
             ];
           }
@@ -488,7 +556,17 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
               { type: "audio" as const, data: buffer.toString("base64"), mimeType: mime },
               {
                 type: "text" as const,
-                text: JSON.stringify({ asset: snapshot, downloadPath }, null, 2),
+                text: JSON.stringify(
+                  {
+                    asset: snapshot,
+                    downloadPath,
+                    downloadUrl,
+                    presignedDownloadUrl,
+                    presignedExpiresAt,
+                  },
+                  null,
+                  2,
+                ),
               },
             ];
           }
@@ -500,7 +578,10 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
                 {
                   asset: snapshot,
                   downloadPath,
-                  note: "Binary asset metadata returned; download via downloadPath with Bearer authentication.",
+                  downloadUrl,
+                  presignedDownloadUrl,
+                  presignedExpiresAt,
+                  note: "Binary asset metadata returned; stream directly from presignedDownloadUrl (or downloadUrl with Bearer authentication). Supports HTTP Range.",
                 },
                 null,
                 2,

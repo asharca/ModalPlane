@@ -73,7 +73,8 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
           "## MCP（Model Context Protocol）服务端\n\n" +
           "ModalPlane 同时在 `POST /mcp` 提供无状态 **Streamable HTTP MCP** 服务，供 Claude Code、Cursor、Antigravity 等 Agent 客户端直接调用。\n\n" +
           "- **认证方式**：仅接受 `Authorization: Bearer mp_...`（与多模态 API 共享密钥与用户配额/资产隔离边界）。\n" +
-          "- **提供工具**：`get_account_info`、`list_models`、`upload_asset`、`list_assets`、`read_asset`、`delete_asset`、`submit_task`、`list_tasks`、`get_task`、`cancel_task`、`delete_task`。\n" +
+          "- **大文件带外传输**：先调用 `create_upload_slot` 获取 5 分钟一次性 `presignedUploadUrl`，通过 HTTP `PUT` 直接流式上传原始二进制；`read_asset` 同样会返回时效 5 分钟的 `presignedDownloadUrl`。\n" +
+          "- **提供工具（12 个）**：`get_account_info`、`list_models`、`create_upload_slot`、`upload_asset`、`list_assets`、`read_asset`、`delete_asset`、`submit_task`、`list_tasks`、`get_task`、`cancel_task`、`delete_task`。\n" +
           "- **只读资源**：`modalplane://models`、`modalplane://account`。"
         : "Unified multimodal API for text generation, document parsing (MinerU), image understanding and generation, audio transcription/understanding/synthesis, video frame analysis, and video generation through administrator-configured deployments.\n\n" +
           "## Workflow\n\n" +
@@ -93,7 +94,8 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
           "## MCP (Model Context Protocol)\n\n" +
           "ModalPlane also exposes a stateless **Streamable HTTP MCP** server at `POST /mcp` for agent clients such as Claude Code, Cursor, and Antigravity.\n\n" +
           "- **Authentication**: Accepts `Authorization: Bearer mp_...` (shares the exact key validation, quotas, and user isolation as `/api/v1/*`).\n" +
-          "- **Tools**: `get_account_info`, `list_models`, `upload_asset`, `list_assets`, `read_asset`, `delete_asset`, `submit_task`, `list_tasks`, `get_task`, `cancel_task`, `delete_task`.\n" +
+          "- **Out-of-Band File Transfer**: Call `create_upload_slot` to obtain a 5-minute single-use `presignedUploadUrl` and stream raw binary files directly via HTTP `PUT`; `read_asset` also includes a short-lived `presignedDownloadUrl`.\n" +
+          "- **Tools (12)**: `get_account_info`, `list_models`, `create_upload_slot`, `upload_asset`, `list_assets`, `read_asset`, `delete_asset`, `submit_task`, `list_tasks`, `get_task`, `cancel_task`, `delete_task`.\n" +
           "- **Read-only Resources**: `modalplane://models`, `modalplane://account`.",
     },
     servers: [{ url: "/" }],

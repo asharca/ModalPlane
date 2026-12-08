@@ -29,12 +29,13 @@ ModalPlane 提供基于 **OpenAPI 3.1.0** 的中英双语接口规范与交互�
     }
   }
   ```
-- **提供的工具（11 个）**：
+- **提供的工具（12 个）**：
   - `get_account_info`：查询当前账号信息与实时任务/存储配额；
   - `list_models`：查询已启用模型部署及输入槽位/参数 Schema（支持按 `operation` 过滤）；
-  - `upload_asset`：通过 `contentBase64`（二进制魔数校验）或 UTF-8 `textContent`（`.txt`/`.md`/`.json` 等纯文本）上传私有资产（内联单次上限 16 MiB）；
+  - `create_upload_slot`：申请大文件带外上传槽位（支持完整 `MAX_UPLOAD_BYTES` 上限），返回 5 分钟一次性 `presignedUploadUrl` 供客户端直接 HTTP `PUT` 原始二进制流（无需暴露 API 密钥给子下载/上传工具）；
+  - `upload_asset`：小文件（≤ 16 MiB `contentBase64`）或纯文本 UTF-8 `textContent`（`.txt`/`.md`/`.json`）直接上传私有资产；
   - `list_assets`：分页查询本人资产（支持 `kind` 与文件名关键词 `q`）；
-  - `read_asset`：读取本人就绪资产——文本/JSON 返回 UTF-8 内容（支持截断上限），4 MiB 以内图片/音频返回 MCP 原生 `image`/`audio` 内容块，其余大文件/PDF/视频返回元数据与 `/api/v1/assets/{id}/download` 下载路径；
+  - `read_asset`：读取本人就绪资产——文本/JSON 返回 UTF-8 内容（支持截断上限），4 MiB 以内图片/音频返回 MCP 原生 `image`/`audio` 内容块，大文件/PDF/视频返回元数据，并统一附带 `/api/v1/assets/{id}/download` 与 5 分钟有效 `presignedDownloadUrl`；
   - `delete_asset`：删除未被任务引用的本人资产；
   - `submit_task`：提交多模态任务（支持 `waitSeconds` 0–55 秒同步等待终态）；
   - `list_tasks`：分页查询本人任务（支持 `status`、`operation`、`q`）；
@@ -42,6 +43,16 @@ ModalPlane 提供基于 **OpenAPI 3.1.0** 的中英双语接口规范与交互�
   - `cancel_task`：取消排队中或运行中的本人任务；
   - `delete_task`：删除终态任务记录。
 - **只读资源（2 个）**：`modalplane://models`、`modalplane://account`。
+
+## 零依赖 CLI（`packages/cli/modalplane.mjs`）
+
+提供纯 Node 22+ 命令行工具（无第三方依赖），直接通过 `MODALPLANE_BASE_URL` 与 `MODALPLANE_API_KEY` 完成本地大文件流式上传、任务执行、分片读取与产物落盘：
+
+```bash
+node packages/cli/modalplane.mjs models --json
+node packages/cli/modalplane.mjs run document.parse --file document=./report.pdf --save-dir ./out --json
+node packages/cli/modalplane.mjs read <assetId> --offset 0 --max-length 12000 --json
+```
 
 ## 公开与用户接口
 

@@ -34,6 +34,7 @@ import { createAdminRoutes } from "./admin.ts";
 import { type Auth, SSO_PROVIDER_ID } from "./auth.ts";
 import { createMcpHandler } from "./mcp.ts";
 import { buildOpenApiDocument, renderScalarDocsHtml } from "./openapi.ts";
+import { verifyPresignedAssetToken } from "./presign.ts";
 import {
   allocateUserAsset,
   assetDto,
@@ -103,8 +104,9 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
     Variables: {
       ownerId: string;
       ownerRole: UserRole;
-      authType: "session" | "apiKey";
+      authType: "session" | "apiKey" | "presigned";
       apiKeyId?: string;
+      presignedByteSize?: number;
     };
   }>();
   app.use("*", secureHeaders());
@@ -186,6 +188,37 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
       c.set("apiKeyId", identity.apiKeyId);
       await next();
       return;
+    }
+
+    const token = c.req.query("token");
+    if (token !== undefined) {
+      const uploadMatch =
+        c.req.method === "PUT"
+          ? /^\/api\/v1\/uploads\/([0-9a-f-]{36})\/content$/i.exec(c.req.path)
+          : null;
+      const downloadMatch =
+        c.req.method === "GET"
+          ? /^\/api\/v1\/assets\/([0-9a-f-]{36})\/download$/i.exec(c.req.path)
+          : null;
+      const target = uploadMatch
+        ? { purpose: "upload" as const, assetId: uploadMatch[1] }
+        : downloadMatch
+          ? { purpose: "download" as const, assetId: downloadMatch[1] }
+          : null;
+      if (target) {
+        const verified = verifyPresignedAssetToken(env.BETTER_AUTH_SECRET, token, target);
+        const [accountRow] = await db
+          .select({ id: user.id, role: user.role })
+          .from(user)
+          .where(eq(user.id, verified.ownerId));
+        if (!accountRow) throw new DomainError("UNAUTHENTICATED", 401);
+        c.set("ownerId", accountRow.id);
+        c.set("ownerRole", accountRow.role === "admin" ? "admin" : "user");
+        c.set("authType", "presigned");
+        c.set("presignedByteSize", verified.byteSize);
+        await next();
+        return;
+      }
     }
 
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -307,12 +340,20 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
 
   app.put("/api/v1/uploads/:id/content", async (c) => {
     const id = z.uuid().parse(c.req.param("id"));
+    const conditions = [
+      eq(assets.id, id),
+      eq(assets.ownerId, c.get("ownerId")),
+      eq(assets.status, "pending"),
+    ];
+    if (c.get("authType") === "presigned") {
+      const expectedBytes = c.get("presignedByteSize");
+      if (typeof expectedBytes !== "number") throw new DomainError("UNAUTHENTICATED", 401);
+      conditions.push(eq(assets.byteSize, expectedBytes));
+    }
     const [asset] = await db
       .update(assets)
       .set({ status: "uploading" })
-      .where(
-        and(eq(assets.id, id), eq(assets.ownerId, c.get("ownerId")), eq(assets.status, "pending")),
-      )
+      .where(and(...conditions))
       .returning();
     if (!asset) throw new DomainError("UPLOAD_NOT_AVAILABLE", 409);
     try {
