@@ -6,12 +6,12 @@ import {
   Film,
   Image as ImageIcon,
   KeyRound,
-  Layers3,
   MessageSquareText,
 } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { BrandMark } from "@/components/BrandMark.tsx";
 import { ErrorNotice, Loading } from "@/components/common.tsx";
 import { Button } from "@/components/motion/button";
 import {
@@ -109,9 +109,7 @@ export function Login() {
 
       <section className="grid-noise relative hidden flex-col justify-between border-r border-border bg-muted/40 p-12 lg:flex">
         <div className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
-          <span className="grid size-8 place-items-center rounded-xl bg-primary/15 text-primary">
-            <Layers3 className="size-4.5" />
-          </span>
+          <BrandMark className="size-8 rounded-[10px]" />
           <span>
             ModalPlane<span className="text-accent">.</span>
           </span>
@@ -150,8 +148,8 @@ export function Login() {
       <section className="flex items-center justify-center p-6 sm:p-10">
         <Card className="w-full max-w-md border-border/80 bg-card/90 shadow-lg">
           <CardHeader>
-            <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-primary lg:hidden">
-              <Layers3 className="size-4" />
+            <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-foreground lg:hidden">
+              <BrandMark className="size-5 rounded-md" />
               ModalPlane
             </div>
             <CardTitle className="text-2xl">

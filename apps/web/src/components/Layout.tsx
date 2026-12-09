@@ -7,7 +7,6 @@ import {
   Command,
   FolderOpen,
   KeyRound,
-  Layers3,
   ListChecks,
   LogOut,
   Menu,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { BrandMark } from "@/components/BrandMark.tsx";
 import { AnimatedSidebarTrigger, useAnimatedSidebar } from "@/components/motion/animated-sidebar";
 import { Button } from "@/components/motion/button";
 import { type CommandItem, CommandPalette } from "@/components/motion/command-palette";
@@ -27,11 +27,11 @@ import {
   MorphPopoverTrigger,
 } from "@/components/motion/popover-morph";
 import { ThemeToggle } from "@/components/motion/theme-toggle";
-import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import {
   WorkspaceSidebar,
   type WorkspaceSidebarGroup,
 } from "@/components/workspace/workspace-sidebar";
+import { WorkspaceSidebarShell } from "@/components/workspace/workspace-sidebar-shell";
 import { formatBytes, request } from "@/lib/api.ts";
 import { authClient } from "@/lib/auth.ts";
 import { operationCatalog } from "@/lib/operations.ts";
@@ -58,55 +58,57 @@ function SidebarFooterContent({
   );
 
   return (
-    <div className="flex w-full flex-col gap-1.5">
+    <div className="flex w-full flex-col gap-1">
       {!compact ? (
         <div className="hidden items-center gap-1.5 md:flex">
           <button
             type="button"
             onClick={onOpenCommand}
-            className="flex h-7 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className="flex min-w-0 items-center gap-1.5">
-              <Command className="size-3 shrink-0" />
+            <span className="flex min-w-0 items-center gap-2">
+              <Command className="size-3.5 shrink-0" />
               <span className="truncate">快捷跳转</span>
             </span>
-            <kbd className="shrink-0 rounded bg-muted px-1 text-[10px]">⌘K</kbd>
+            <kbd className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground">
+              ⌘K
+            </kbd>
           </button>
           <ThemeToggle
             variant="circle-blur"
             start="bottom-left"
-            className="grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-background/60 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-            iconClassName="size-3.5"
+            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/60 bg-background/60 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+            iconClassName="size-4"
           />
         </div>
       ) : (
-        <div className="hidden flex-col items-center gap-0.5 md:flex">
+        <div className="hidden flex-col items-center gap-1 md:flex">
           <button
             type="button"
             aria-label="快捷跳转"
             title="快捷跳转 (⌘K)"
             onClick={onOpenCommand}
-            className="grid h-8 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid size-9 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Command className="size-4" />
+            <Command className="size-[18px]" />
           </button>
           <ThemeToggle
             variant="circle-blur"
             start="bottom-left"
-            className="grid h-8 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-            iconClassName="size-4"
+            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+            iconClassName="size-[18px]"
           />
         </div>
       )}
       {!compact && (
-        <div className="rounded-lg border border-border bg-background/60 px-2 py-1.5">
+        <div className="rounded-lg border border-border/60 bg-background/60 px-2.5 py-2">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
             <span>存储空间</span>
             <span className="tabular-nums">
               {formatBytes(user.quotas.storageBytes)} / {formatBytes(user.quotas.maxStorageBytes)}
             </span>
           </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-accent transition-[width]"
               style={{ width: `${Math.max(2, ratio)}%` }}
@@ -119,19 +121,17 @@ function SidebarFooterContent({
           <button
             type="button"
             aria-label="账户与空间菜单"
-            className={`flex h-8 w-full items-center overflow-hidden rounded-lg px-1 py-1 text-left outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring ${
-              compact ? "justify-center" : "gap-2"
-            }`}
+            className="flex h-9 w-full items-center gap-2 overflow-hidden rounded-lg px-1 py-1 text-left outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-accent/15 text-[11px] font-semibold text-accent">
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent">
               {user.name.slice(0, 1).toUpperCase()}
             </span>
             {!compact && (
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium text-foreground">
+                <span className="block truncate text-xs leading-4 font-medium text-foreground">
                   {user.name}
                 </span>
-                <span className="block truncate text-[10px] text-muted-foreground">
+                <span className="block truncate text-[10px] leading-3 text-muted-foreground">
                   {user.role === "admin" ? "管理员" : "成员"} · {user.email}
                 </span>
               </span>
@@ -148,12 +148,12 @@ function SidebarFooterContent({
           side="top"
           align="start"
           sideOffset={10}
-          className="w-56 border border-border-strong p-1.5"
+          className="w-56 border-foreground/15 p-1.5 text-popover-foreground"
         >
-          <div className="px-2.5 py-1.5">
-            <p className="truncate text-xs font-medium text-foreground">{user.name}</p>
-            <p className="truncate text-[10px] text-muted-foreground">{user.email}</p>
-          </div>
+          <p className="truncate px-2.5 pt-2 pb-1 text-xs font-medium text-foreground">
+            {user.name}
+          </p>
+          <p className="truncate px-2.5 pb-1.5 text-[10px] text-muted-foreground">{user.email}</p>
           <div className="my-1 h-px bg-border" />
           <button
             type="button"
@@ -161,9 +161,9 @@ function SidebarFooterContent({
               setOpen(false);
               onNavigate("/keys");
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted/60"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
           >
-            <KeyRound className="size-3.5 text-muted-foreground" />
+            <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
             API 密钥与文档
           </button>
           <button
@@ -172,9 +172,9 @@ function SidebarFooterContent({
               setOpen(false);
               onNavigate("/docs");
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted/60"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
           >
-            <BookOpen className="size-3.5 text-muted-foreground" />
+            <BookOpen className="size-3.5 shrink-0 text-muted-foreground" />
             交互式 API 文档
           </button>
           <button
@@ -183,9 +183,9 @@ function SidebarFooterContent({
               setOpen(false);
               onNavigate("/settings");
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted/60"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
           >
-            <Settings2 className="size-3.5 text-muted-foreground" />
+            <Settings2 className="size-3.5 shrink-0 text-muted-foreground" />
             部署与账户配额
           </button>
           <button
@@ -194,9 +194,9 @@ function SidebarFooterContent({
               setOpen(false);
               onLogout();
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-destructive transition-colors hover:bg-destructive/10"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10"
           >
-            <LogOut className="size-3.5" />
+            <LogOut className="size-3.5 shrink-0" />
             退出登录
           </button>
         </MorphPopoverContent>
@@ -222,11 +222,7 @@ function SidebarBridge({
   return (
     <WorkspaceSidebar
       title="ModalPlane"
-      logo={
-        <span className="grid size-7 place-items-center rounded-lg bg-primary/15 text-primary">
-          <Layers3 className="size-4" />
-        </span>
-      }
+      logo={<BrandMark className="size-7 rounded-lg" />}
       groups={groups}
       activeId={activeId}
       onSelect={onSelect}
@@ -300,27 +296,27 @@ export function Layout() {
         id: "navigation",
         title: "主导航",
         items: [
-          { id: "/workspace", label: "多模态工作台", icon: <Sparkles className="size-4" /> },
+          { id: "/workspace", label: "多模态工作台", icon: <Sparkles /> },
           {
             id: "/tasks",
             label: "任务中心",
-            icon: <ListChecks className="size-4" />,
+            icon: <ListChecks />,
             badge: activeTaskCount > 0 ? String(activeTaskCount) : undefined,
           },
-          { id: "/assets", label: "媒体资产库", icon: <FolderOpen className="size-4" /> },
-          { id: "/models", label: "模型目录", icon: <Boxes className="size-4" /> },
-          { id: "/keys", label: "API 密钥", icon: <KeyRound className="size-4" /> },
-          { id: "/docs", label: "API 文档", icon: <BookOpen className="size-4" /> },
+          { id: "/assets", label: "媒体资产库", icon: <FolderOpen /> },
+          { id: "/models", label: "模型目录", icon: <Boxes /> },
+          { id: "/keys", label: "API 密钥", icon: <KeyRound /> },
+          { id: "/docs", label: "API 文档", icon: <BookOpen /> },
           ...(user.role === "admin"
             ? [
                 {
                   id: "/admin/models",
                   label: "模型配置管理",
-                  icon: <SlidersHorizontal className="size-4" />,
+                  icon: <SlidersHorizontal />,
                 },
               ]
             : []),
-          { id: "/settings", label: "部署与配额", icon: <Settings2 className="size-4" /> },
+          { id: "/settings", label: "部署与配额", icon: <Settings2 /> },
         ],
       },
     ];
@@ -419,10 +415,9 @@ export function Layout() {
 
   return (
     <>
-      <WorkspaceShell
+      <WorkspaceSidebarShell
         className="h-dvh"
         defaultOpen
-        style={{ "--sidebar-width": "12.5rem", "--sidebar-width-icon": "3.5rem" }}
         sidebar={
           <SidebarBridge
             groups={groups}
@@ -439,8 +434,8 @@ export function Layout() {
             <AnimatedSidebarTrigger aria-label="打开工作区导航" className="size-8">
               <Menu className="size-4" />
             </AnimatedSidebarTrigger>
-            <span className="flex items-center gap-1.5 text-xs font-semibold">
-              <Layers3 className="size-4 text-primary" />
+            <span className="flex items-center gap-2 text-xs font-semibold">
+              <BrandMark className="size-5 rounded-md" />
               ModalPlane
             </span>
             <div className="ml-auto flex items-center gap-1">
@@ -463,7 +458,7 @@ export function Layout() {
           </>
         }
         footer={
-          <div className="flex h-8 items-center justify-between gap-2 border-t border-border/60 px-5 text-[11px] text-muted-foreground">
+          <div className="flex h-8 items-center justify-between gap-2 border-t border-border/50 px-5 text-[11px] text-muted-foreground">
             <span>ModalPlane · 统一多模态任务平台</span>
             <span className="hidden sm:inline">能力即数据 · 私有资产隔离</span>
           </div>
@@ -472,7 +467,7 @@ export function Layout() {
         <main id="main-content" className="mx-auto w-full max-w-[1380px] p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
-      </WorkspaceShell>
+      </WorkspaceSidebarShell>
 
       <CommandPalette
         items={commandItems}

@@ -40,9 +40,8 @@
   --destructive-foreground: #ffffff;
   --input: var(--border);
   --ring: var(--primary);
-  --workspace-shell-background: #f2f3f5;
+  --workspace-sidebar-shell-background: #f2f3f5;
   --workspace-surface: #ffffff;
-  --workspace-gap: 0.5rem;
   --workspace-radius: 0.75rem;
   --z-dropdown: 50;
   --z-sticky: 60;
@@ -86,8 +85,8 @@
   --destructive-foreground: #ffffff;
   --input: var(--border);
   --ring: var(--primary);
-  --workspace-shell-background: #0f0f12;
-  --workspace-surface: #17171b;
+  --workspace-sidebar-shell-background: #1b1b1f;
+  --workspace-surface: #141416;
 }
 
 @theme inline {
