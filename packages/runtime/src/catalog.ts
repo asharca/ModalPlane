@@ -70,6 +70,7 @@ export function publicDeployment(deployment: Deployment): PublicDeployment {
     inputs,
     outputs,
     supportsCancel,
+    streaming,
     parameterSchema,
   } = deployment;
   return {
@@ -82,6 +83,7 @@ export function publicDeployment(deployment: Deployment): PublicDeployment {
     inputs,
     outputs,
     supportsCancel,
+    ...(streaming?.length ? { streaming: [...streaming] } : {}),
     parameterSchema,
   };
 }
@@ -106,11 +108,11 @@ export function listPublicDescriptors(includeDemo = false): PublicAdapterDescrip
     .map(publicDescriptor);
 }
 
-/** Validates an upstream HTTP(S) base URL and enforces HTTPS for external providers. */
+/** Validates an upstream HTTP(S)/WS(S) base URL and enforces TLS for external providers. */
 export function validateConnectionUrl(baseUrl: string, locality: "local" | "external"): string {
   const url = new URL(baseUrl.trim());
   if (
-    !["http:", "https:"].includes(url.protocol) ||
+    !["http:", "https:", "ws:", "wss:"].includes(url.protocol) ||
     url.username ||
     url.password ||
     url.search ||
@@ -118,8 +120,8 @@ export function validateConnectionUrl(baseUrl: string, locality: "local" | "exte
   ) {
     throw new Error("Invalid model endpoint");
   }
-  if (locality === "external" && url.protocol !== "https:") {
-    throw new Error("External model endpoints require HTTPS");
+  if (locality === "external" && url.protocol !== "https:" && url.protocol !== "wss:") {
+    throw new Error("External model endpoints require HTTPS or WSS");
   }
   return baseUrl.trim().replace(/\/+$/, "");
 }
@@ -195,6 +197,7 @@ export function deploymentFrom(
     outputs: [...descriptor.outputs],
     replaySafe: descriptor.replaySafe,
     supportsCancel: descriptor.supportsCancel,
+    ...(descriptor.streaming?.length ? { streaming: [...descriptor.streaming] } : {}),
     parameterSchema: z.toJSONSchema(descriptor.parameters),
     ...(base.connection ? { connection: base.connection } : {}),
   };

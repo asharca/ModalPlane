@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { InputSlot, Operation, OutputKind } from "./types.ts";
+import type { InputSlot, Operation, OutputKind, StreamTransport } from "./types.ts";
 
 export * from "./policy.ts";
 export * from "./types.ts";
@@ -42,4 +42,5 @@ export type AdapterDescriptor = {
   replaySafe: boolean;
   supportsCancel: boolean;
   requiresConnection: boolean;
+  streaming?: readonly StreamTransport[];
 };

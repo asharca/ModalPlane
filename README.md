@@ -28,10 +28,11 @@
   - `openai-compatible.vision`（`image.describe`）：多图视觉理解；
   - `openai-compatible.image-generate`（`image.generate`）：文生图与带参考图的图生图；
   - `openai-compatible.transcription`（`audio.transcribe`）：OpenAI 兼容语音转写；
-  - `funasr.batch`（`audio.transcribe`）：FunASR 批量转写（`POST /transcribe`）；
+  - `funasr.batch`（`audio.transcribe`）：FunASR 批量转写（`POST /transcribe`，支持 SSE 分片与 WS VAD 实时转写）；
+  - `funasr.stream`（`audio.transcribe`）：FunASR 原生 WebSocket（`2pass` / `online` / `offline`）实时流式转写；
   - `openai-compatible.audio-chat`（`audio.describe`）：音频多模态理解；
-  - `openai-compatible.speech`（`audio.synthesize`）：WAV / MP3 语音合成；
-  - `cosyvoice.preset`（`audio.synthesize`）：CosyVoice 预置音色语音合成（`POST /inference_preset_stream`，支持长文本自动分句、采样率一致性校验与 PCM 拼接封装为单个 RIFF/WAVE）；
+  - `openai-compatible.speech`（`audio.synthesize`）：WAV / MP3 语音合成（支持 SSE / WS 流式输出）；
+  - `cosyvoice.preset`（`audio.synthesize`）：CosyVoice 预置音色语音合成（`POST /inference_preset_stream`，支持长文本自动分句、采样率一致性校验、16-bit PCM 拼接与 SSE / 二进制 / WS 实时流式播报）；
   - `openai-compatible.video-frames`（`video.describe`）：基于 `ffmpeg`/`ffprobe` 隔离抽帧的视频理解；
   - `openai-compatible.video-generate`（`video.generate`）：异步远端视频生成（`waiting`/`resume` 轮询）；
   - `demo.echo`（`system.echo`）：仅通过 `ENABLE_DEMO_ADAPTER=true` 启用的非 AI 链路测试适配器。

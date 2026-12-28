@@ -75,7 +75,10 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
           "- **认证方式**：仅接受 `Authorization: Bearer mp_...`（与多模态 API 共享密钥与用户配额/资产隔离边界）。\n" +
           "- **大文件带外传输**：先调用 `create_upload_slot` 获取 5 分钟一次性 `presignedUploadUrl`，通过 HTTP `PUT` 直接流式上传原始二进制；`read_asset` 同样会返回时效 5 分钟的 `presignedDownloadUrl`。\n" +
           "- **提供工具（12 个）**：`get_account_info`、`list_models`、`create_upload_slot`、`upload_asset`、`list_assets`、`read_asset`、`delete_asset`、`submit_task`、`list_tasks`、`get_task`、`cancel_task`、`delete_task`。\n" +
-          "- **只读资源**：`modalplane://models`、`modalplane://account`。"
+          "- **只读资源**：`modalplane://models`、`modalplane://account`。\n\n" +
+          "## 实时流式语音（SSE & WebSocket）\n\n" +
+          "- **SSE / 二进制流**：`POST /api/v1/stream/tts`（流式合成）与 `POST /api/v1/stream/asr`（分片 WAV 或原生 FunASR 流式转写）。\n" +
+          "- **WebSocket 双向流**：`GET /api/v1/ws/tts`（`start` / `text` / `flush` / `cancel` / `end` + 二进制音频帧）与 `GET /api/v1/ws/asr`（`start` + PCM16 二进制帧 + `commit` / `end`，兼容服务端 VAD 智能断句与原生 `funasr.stream` 透传）。鉴权方式与 REST 一致，**禁止**将 API 密钥放在查询参数中。"
         : "Unified multimodal API for text generation, document parsing (MinerU), image understanding and generation, audio transcription/understanding/synthesis, video frame analysis, and video generation through administrator-configured deployments.\n\n" +
           "## Workflow\n\n" +
           "1. Call `GET /api/v1/models` and pick an enabled `deploymentId` matching your desired `operation`, input slots, and `parameterSchema`.\n" +
@@ -96,7 +99,10 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
           "- **Authentication**: Accepts `Authorization: Bearer mp_...` (shares the exact key validation, quotas, and user isolation as `/api/v1/*`).\n" +
           "- **Out-of-Band File Transfer**: Call `create_upload_slot` to obtain a 5-minute single-use `presignedUploadUrl` and stream raw binary files directly via HTTP `PUT`; `read_asset` also includes a short-lived `presignedDownloadUrl`.\n" +
           "- **Tools (12)**: `get_account_info`, `list_models`, `create_upload_slot`, `upload_asset`, `list_assets`, `read_asset`, `delete_asset`, `submit_task`, `list_tasks`, `get_task`, `cancel_task`, `delete_task`.\n" +
-          "- **Read-only Resources**: `modalplane://models`, `modalplane://account`.",
+          "- **Read-only Resources**: `modalplane://models`, `modalplane://account`.\n\n" +
+          "## Real-Time Streaming Audio (SSE & WebSocket)\n\n" +
+          "- **SSE / Binary Streams**: `POST /api/v1/stream/tts` (streaming synthesis) and `POST /api/v1/stream/asr` (chunked WAV or native FunASR streaming transcription).\n" +
+          "- **Bidirectional WebSockets**: `GET /api/v1/ws/tts` (`start` / `text` / `flush` / `cancel` / `end` + binary audio frames) and `GET /api/v1/ws/asr` (`start` + PCM16 binary frames + `commit` / `end`, supporting server-side VAD chunking and native `funasr.stream` pass-through). Authentication matches REST; query-string API keys are rejected.",
     },
     servers: [{ url: "/" }],
     tags: [
@@ -210,6 +216,10 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
               },
             },
             supportsCancel: { type: "boolean" },
+            streaming: {
+              type: "array",
+              items: { type: "string", enum: ["sse", "ws"] },
+            },
             parameterSchema: { type: "object", additionalProperties: true },
           },
         },
@@ -1107,6 +1117,122 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
             },
             "404": {
               description: t({ zh: "任务不存在", en: "Task not found" }, lang),
+              content: jsonContent(errorSchemaRef),
+            },
+          },
+        },
+      },
+      "/api/v1/stream/tts": {
+        post: {
+          tags: ["Streaming"],
+          summary: t({ zh: "流式语音合成（SSE / 二进制）", en: "Streaming text-to-speech" }, lang),
+          description: t(
+            {
+              zh: '对声明支持 `sse` 的 `audio.synthesize` 部署实时流式输出合成音频。默认返回 `text/event-stream`（`meta`/`segment`/`audio`/`done`/`error`），传入 `format: "binary"` 时直接返回原始音频流。',
+              en: 'Streams synthesized audio from an `audio.synthesize` deployment declaring `sse` support. Returns `text/event-stream` (`meta`/`segment`/`audio`/`done`/`error`) by default, or raw binary audio when `format: "binary"` is set.',
+            },
+            lang,
+          ),
+          security: bothAuth,
+          requestBody: {
+            required: true,
+            content: jsonContent({
+              type: "object",
+              required: ["deploymentId", "text"],
+              properties: {
+                deploymentId: { type: "string", example: "cosyvoice-tts" },
+                text: { type: "string", minLength: 1, maxLength: 32000 },
+                parameters: { type: "object", additionalProperties: true },
+                format: { type: "string", enum: ["sse", "binary"] },
+              },
+            }),
+          },
+          responses: {
+            "200": {
+              description: t(
+                {
+                  zh: "SSE 事件流或原始二进制音频流",
+                  en: "SSE event stream or binary audio stream",
+                },
+                lang,
+              ),
+              content: {
+                "text/event-stream": { schema: { type: "string" } },
+                "audio/pcm": { schema: { type: "string", format: "binary" } },
+                "audio/mpeg": { schema: { type: "string", format: "binary" } },
+                "audio/wav": { schema: { type: "string", format: "binary" } },
+              },
+            },
+            "400": {
+              description: t(
+                { zh: "请求无效或模型不支持流式", en: "Invalid request or streaming unsupported" },
+                lang,
+              ),
+              content: jsonContent(errorSchemaRef),
+            },
+            "401": {
+              description: t({ zh: "未登录或凭证无效", en: "Authentication required" }, lang),
+              content: jsonContent(errorSchemaRef),
+            },
+            "429": {
+              description: t({ zh: "超出并发流上限", en: "Concurrency limit reached" }, lang),
+              content: jsonContent(errorSchemaRef),
+            },
+          },
+        },
+      },
+      "/api/v1/stream/asr": {
+        post: {
+          tags: ["Streaming"],
+          summary: t({ zh: "流式语音转写（SSE）", en: "Streaming speech transcription" }, lang),
+          description: t(
+            {
+              zh: "通过 `multipart/form-data` 上传音频并对支持 `sse` 的 `audio.transcribe` 部署返回渐进式 SSE 转写事件（`meta`/`segment`/`done`/`error`）。长 WAV 文件会自动切片顺序转写；`funasr.stream` 会透传原生 2pass 实时结果。",
+              en: "Uploads audio via `multipart/form-data` and streams progressive transcription SSE events (`meta`/`segment`/`done`/`error`) from an `audio.transcribe` deployment declaring `sse` support. Long mono PCM16 WAV files are sliced sequentially; `funasr.stream` relays native 2pass updates.",
+            },
+            lang,
+          ),
+          security: bothAuth,
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["deploymentId", "file"],
+                  properties: {
+                    deploymentId: { type: "string", example: "funasr-transcribe" },
+                    file: { type: "string", format: "binary" },
+                    parameters: { type: "string" },
+                    chunkSeconds: { type: "integer", minimum: 5, maximum: 60, default: 20 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: t({ zh: "SSE 转写事件流", en: "SSE transcription event stream" }, lang),
+              content: {
+                "text/event-stream": { schema: { type: "string" } },
+              },
+            },
+            "400": {
+              description: t(
+                {
+                  zh: "请求无效、格式不支持或不支持流式",
+                  en: "Invalid request or unsupported format",
+                },
+                lang,
+              ),
+              content: jsonContent(errorSchemaRef),
+            },
+            "401": {
+              description: t({ zh: "未登录或凭证无效", en: "Authentication required" }, lang),
+              content: jsonContent(errorSchemaRef),
+            },
+            "429": {
+              description: t({ zh: "超出并发流上限", en: "Concurrency limit reached" }, lang),
               content: jsonContent(errorSchemaRef),
             },
           },

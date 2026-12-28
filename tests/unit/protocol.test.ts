@@ -6,6 +6,7 @@ import {
   buildDbCatalog,
   mergeCatalogs,
   publicDeployment,
+  validateConnectionUrl,
 } from "@modalplane/runtime/catalog";
 import { readEnvironment } from "@modalplane/runtime/config";
 import { decryptSecret, encryptSecret } from "@modalplane/runtime/secrets";
@@ -138,6 +139,7 @@ describe("adapter descriptors", () => {
       ["openai-compatible.video-generate", "video.generate"],
       ["mineru.v2", "document.parse"],
       ["funasr.batch", "audio.transcribe"],
+      ["funasr.stream", "audio.transcribe"],
       ["cosyvoice.preset", "audio.synthesize"],
       ["anthropic.messages", "text.generate"],
       ["anthropic.vision", "image.describe"],
@@ -265,6 +267,19 @@ describe("capability catalog", () => {
     ).toThrow());
   it("requires HTTPS for external endpoints", () =>
     expect(() => buildCatalog([{ ...asr, locality: "external" }], false)).toThrow());
+  it("validates ws/wss connection URLs and publishes streaming capabilities", () => {
+    expect(validateConnectionUrl("ws://127.0.0.1:10095", "local")).toBe("ws://127.0.0.1:10095");
+    expect(validateConnectionUrl("wss://asr.example.com", "external")).toBe(
+      "wss://asr.example.com",
+    );
+    expect(() => validateConnectionUrl("ws://asr.example.com", "external")).toThrow();
+    expect(
+      publicDeployment(buildCatalog([asr], false).get("asr") ?? ({} as Deployment)).streaming,
+    ).toEqual(["sse", "ws"]);
+    expect(
+      publicDeployment(buildCatalog([tts], false).get("tts") ?? ({} as Deployment)).streaming,
+    ).toEqual(["sse", "ws"]);
+  });
   it("rejects duplicate IDs", () => expect(() => buildCatalog([asr, asr], false)).toThrow());
   it("does not publish disabled configurations", () =>
     expect(buildCatalog([{ ...asr, enabled: false }], false).size).toBe(0));

@@ -3,6 +3,7 @@ import { anthropicMessagesAdapter, anthropicVisionAdapter } from "./anthropic.ts
 import {
   cosyvoicePresetAdapter,
   funasrBatchAdapter,
+  funasrStreamAdapter,
   speechAdapter,
   transcriptionAdapter,
 } from "./compatible-audio.ts";
@@ -24,6 +25,15 @@ import {
 } from "./gemini.ts";
 import { mineruAdapter } from "./mineru.ts";
 
+export {
+  buildWavHeader,
+  parseWavPcm,
+  splitCosyvoiceText,
+  streamSpeechSynthesis,
+  type TtsStreamEvent,
+  toWebSocketUrl,
+  transcribeAudioBuffer,
+} from "./compatible-audio.ts";
 export { descriptors, getDescriptor } from "./descriptors.ts";
 export { ProviderError } from "./errors.ts";
 
@@ -41,6 +51,7 @@ const adapters: Record<string, ModelAdapter> = {
   "openai-compatible.video-generate": videoGenerateAdapter,
   "mineru.v2": mineruAdapter,
   "funasr.batch": funasrBatchAdapter,
+  "funasr.stream": funasrStreamAdapter,
   "cosyvoice.preset": cosyvoicePresetAdapter,
   "anthropic.messages": anthropicMessagesAdapter,
   "anthropic.vision": anthropicVisionAdapter,

@@ -4,10 +4,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getAdapter, ProviderError } from "@modalplane/adapters";
+import { getAdapter, ProviderError, streamSpeechSynthesis } from "@modalplane/adapters";
 import type { AdapterContext, AdapterOutput, Deployment } from "@modalplane/core/types";
 import { encryptSecret, resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
 import { afterAll, describe, expect, it } from "vitest";
+import { WebSocketServer } from "ws";
 import { splitCosyvoiceText } from "../../packages/adapters/src/compatible-audio.ts";
 
 const MASTER_SECRET = "unit-test-master-secret-at-least-32-characters";
@@ -1031,6 +1032,126 @@ describe("multimodal adapters", () => {
         (error: unknown) =>
           error instanceof ProviderError && error.code === "PROVIDER_DID_NOT_RETURN_IMAGE",
       );
+    });
+  });
+
+  describe("streaming audio primitives and funasr.stream", () => {
+    it("runs funasr.stream against a local mock FunASR 2pass WebSocket server", async () => {
+      const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+      await new Promise<void>((resolve) => wss.once("listening", resolve));
+      const addr = wss.address();
+      if (!addr || typeof addr === "string") throw new Error("Failed to bind mock ws");
+      cleanups.push(() => new Promise<void>((resolve) => wss.close(() => resolve())));
+
+      let handshakeMode = "";
+      let receivedAudioBytes = 0;
+      wss.on("connection", (socket) => {
+        socket.on("message", (data, isBinary) => {
+          if (isBinary) {
+            const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+            receivedAudioBytes += buf.byteLength;
+            return;
+          }
+          const msg = JSON.parse(data.toString()) as { mode?: string; is_speaking?: boolean };
+          if (msg.mode) handshakeMode = msg.mode;
+          if (msg.is_speaking === false) {
+            socket.send(JSON.stringify({ mode: "2pass-online", text: "你好", is_final: false }));
+            socket.send(
+              JSON.stringify({ mode: "2pass-offline", text: "你好，流式语音！", is_final: true }),
+            );
+          }
+        });
+      });
+
+      const h = makeHarness();
+      const step = await getAdapter("funasr.stream").start(
+        makeDeployment("funasr.stream", "audio.transcribe", `ws://127.0.0.1:${addr.port}`),
+        [
+          {
+            slot: "audio",
+            type: "asset",
+            assetId: randomUUID(),
+            filename: "sample.wav",
+            mimeType: "audio/wav",
+            byteSize: TINY_WAV.byteLength,
+            open: async function* () {
+              yield TINY_WAV;
+            },
+          },
+        ],
+        { mode: "2pass", itn: true },
+        h.context,
+      );
+      expect(step.state).toBe("completed");
+      expect(handshakeMode).toBe("2pass");
+      expect(receivedAudioBytes).toBe(TINY_WAV.byteLength);
+      expect(h.emitted[0].bytes.toString("utf8")).toBe("你好，流式语音！");
+    });
+
+    it("streams cosyvoice.preset PCM with odd-byte carry alignment and openai MP3 chunks", async () => {
+      let ttsCalls = 0;
+      const srv = await startMockServer((req, _body, res) => {
+        if (req.url === "/inference_preset_stream") {
+          ttsCalls += 1;
+          res.writeHead(200, {
+            "Content-Type": "application/octet-stream",
+            "x-audio-sample-rate": "24000",
+          });
+          // Intentionally emit odd-sized chunks to test 16-bit carry alignment.
+          res.write(Buffer.from([0x01, 0x02, 0x03]));
+          setTimeout(() => {
+            res.end(Buffer.from([0x04, 0x05, 0x06]));
+          }, 5);
+          return;
+        }
+        if (req.url === "/audio/speech") {
+          res.writeHead(200, { "Content-Type": "audio/mpeg" });
+          res.end(TINY_MP3);
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      cleanups.push(srv.close);
+
+      const h = makeHarness();
+      const longText =
+        "这是第一段较长的中文播报内容，用于验证自动切句功能是否正常工作。这是第二段同样较长的中文播报内容，用来确保流式输出保持字节对齐一致。";
+      const longTextTwoSegs = `${longText}这是第三段补充说明内容，确保超过单段语音单位预算并触发多段流式合成。`;
+      const events: Array<{ type: string; byteLength?: number; format?: string }> = [];
+      const pcmParts: Buffer[] = [];
+      for await (const ev of streamSpeechSynthesis(
+        makeDeployment("cosyvoice.preset", "audio.synthesize", srv.url),
+        longTextTwoSegs,
+        { voice: "warm-companion" },
+        h.context,
+      )) {
+        if (ev.type === "meta") events.push({ type: ev.type, format: ev.format });
+        else if (ev.type === "chunk") {
+          expect(ev.data.byteLength % 2).toBe(0);
+          pcmParts.push(ev.data);
+          events.push({ type: ev.type, byteLength: ev.data.byteLength });
+        } else {
+          events.push({ type: ev.type });
+        }
+      }
+      expect(ttsCalls).toBe(2);
+      expect(events[0]).toEqual({ type: "meta", format: "pcm_s16le" });
+      expect(Buffer.concat(pcmParts)).toEqual(Buffer.from([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]));
+
+      const mp3Chunks: Buffer[] = [];
+      let mp3Meta = "";
+      for await (const ev of streamSpeechSynthesis(
+        makeDeployment("openai-compatible.speech", "audio.synthesize", srv.url),
+        "hello",
+        { voice: "alloy", speed: 1, format: "mp3" },
+        h.context,
+      )) {
+        if (ev.type === "meta") mp3Meta = ev.format;
+        if (ev.type === "chunk") mp3Chunks.push(ev.data);
+      }
+      expect(mp3Meta).toBe("mp3");
+      expect(Buffer.concat(mp3Chunks).equals(TINY_MP3)).toBe(true);
     });
   });
 });

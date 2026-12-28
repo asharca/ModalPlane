@@ -120,7 +120,8 @@ export function Settings() {
               <code>gemini.vision</code>（图像理解）、
               <code>openai-compatible.image-generate</code> / <code>gemini.image-generate</code>
               （文生图/图生图）、
-              <code>openai-compatible.transcription</code> / <code>funasr.batch</code>（语音转写）、
+              <code>openai-compatible.transcription</code> / <code>funasr.batch</code> /{" "}
+              <code>funasr.stream</code>（语音转写与原生流式）、
               <code>openai-compatible.audio-chat</code> / <code>gemini.audio</code>（音频理解）、
               <code>openai-compatible.speech</code> / <code>cosyvoice.preset</code>（TTS 合成）、
               <code>openai-compatible.video-frames</code> / <code>gemini.video</code>（视频理解）、

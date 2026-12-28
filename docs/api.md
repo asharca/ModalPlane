@@ -80,6 +80,10 @@ node packages/cli/modalplane.mjs read <assetId> --offset 0 --max-length 12000 --
 | `GET /api/v1/api-keys` | 列出当前账户的 API 密钥摘要（仅网页会话） |
 | `POST /api/v1/api-keys` | 生成新的 `mp_` API 密钥，返回一次性明文（仅网页会话） |
 | `DELETE /api/v1/api-keys/:id` | 吊销并删除指定 API 密钥（仅网页会话） |
+| `POST /api/v1/stream/tts` | 流式语音合成（默认 SSE `meta`/`segment`/`audio`/`done`；`format: "binary"` 返回原始 `audio/pcm`/`audio/mpeg`/`audio/wav` 流） |
+| `POST /api/v1/stream/asr` | 流式语音转写（`multipart/form-data` 上传，长单声道 16-bit WAV 自动按 `chunkSeconds` 分片 SSE 返回；`funasr.stream` 透传原生 2pass） |
+| `WS /api/v1/ws/tts` | WebSocket 双向流式 TTS（`start` → 增量 `text` / `flush` / `cancel` / `end`，下行 JSON 元数据与原始二进制音频帧；禁止查询参数传密钥） |
+| `WS /api/v1/ws/asr` | WebSocket 实时流式 ASR（`start` → PCM16 二进制音频帧 → `commit` / `end`，支持服务端 VAD 智能断句与原生 `funasr.stream` 2pass） |
 
 ## 管理员模型管理接口（需 `role === "admin"`）
 
@@ -113,4 +117,5 @@ node packages/cli/modalplane.mjs read <assetId> --offset 0 --max-length 12000 --
 - `DEPLOYMENT_ID_RESERVED` (409)：尝试修改系统保留或静态配置文件部署 ID；
 - `OAUTH_DISCOVERY_FAILED` / `OAUTH_EXCHANGE_FAILED` / `MODEL_DISCOVERY_FAILED` / `UPSTREAM_MCP_FAILED` (502)：上游 OAuth 发现、授权码兑换、模型发现或 MCP 调用失败；
 - `OAUTH_STATE_INVALID` (400)、`OAUTH_SESSION_EXPIRED` (401)、`OAUTH_READ_ONLY_CONSENT` (403)：OAuth 授权状态无效、会话过期或仅授予只读权限；
+- `STREAMING_NOT_SUPPORTED` (400)、`RATE_LIMIT_EXCEEDED` (429)：所选模型未声明流式能力，或请求/并发流超过上限；
 - 适配器执行失败码：`PROVIDER_TASK_FAILED`、`PROVIDER_NOT_CONFIGURED`、`PROVIDER_CREDENTIAL_MISSING`、`PROVIDER_DID_NOT_RETURN_WAV`、`PROVIDER_DID_NOT_RETURN_MP3`、`PROVIDER_DID_NOT_RETURN_IMAGE`、`PROVIDER_DID_NOT_RETURN_VIDEO`、`FFMPEG_FAILED`。

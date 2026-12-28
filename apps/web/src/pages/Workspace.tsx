@@ -56,6 +56,7 @@ import { Loader } from "@/components/motion/loader";
 import { MorphingModal } from "@/components/motion/morphing-modal";
 import { Switch } from "@/components/motion/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs";
+import { RealtimeAsrPanel, RealtimeTtsBar } from "@/components/RealtimeAudioPanel.tsx";
 import { formatBytes, formatTime, jsonRequest, request } from "@/lib/api.ts";
 import {
   type OperationGroup,
@@ -89,6 +90,9 @@ const parameterLabels: Record<string, string> = {
   voice: "音色",
   speed: "语速",
   format: "音频格式",
+  mode: "流式识别模式",
+  itn: "数字逆文本正则化",
+  hotwords: "热词权重 JSON",
   size: "输出分辨率",
   aspectRatio: "画面比例",
   quality: "生成质量",
@@ -782,6 +786,29 @@ export function Workspace() {
                 </Alert>
               )}
 
+              {selected.operation === "audio.transcribe" && selected.streaming?.includes("ws") && (
+                <RealtimeAsrPanel
+                  deploymentId={selected.id}
+                  parameters={
+                    Object.fromEntries(
+                      Object.entries(parameters).filter(
+                        ([, v]) => v !== "" && v !== undefined && !Number.isNaN(v),
+                      ),
+                    ) as Record<string, Json>
+                  }
+                  disabled={busy}
+                  onUseText={(text) => {
+                    const targetOp = models.some((m) => m.operation === "text.generate")
+                      ? "text.generate"
+                      : models.some((m) => m.operation === "audio.synthesize")
+                        ? "audio.synthesize"
+                        : operation;
+                    if (targetOp !== operation) chooseOperation(targetOp);
+                    setTexts({ text });
+                  }}
+                />
+              )}
+
               {selected.inputs.map((slot) =>
                 slot.type === "text" ? (
                   <div key={`${selected.id}-${slot.name}`} className="flex flex-1 flex-col gap-2">
@@ -841,6 +868,21 @@ export function Workspace() {
                     onChange={(next) => setPicks((prev) => ({ ...prev, [slot.name]: next }))}
                   />
                 ),
+              )}
+
+              {selected.operation === "audio.synthesize" && selected.streaming?.includes("ws") && (
+                <RealtimeTtsBar
+                  deploymentId={selected.id}
+                  text={texts.text ?? ""}
+                  parameters={
+                    Object.fromEntries(
+                      Object.entries(parameters).filter(
+                        ([, v]) => v !== "" && v !== undefined && !Number.isNaN(v),
+                      ),
+                    ) as Record<string, Json>
+                  }
+                  disabled={busy}
+                />
               )}
 
               {assetsQuery.error && selected.inputs.some((s) => s.type === "asset") && (

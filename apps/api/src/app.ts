@@ -46,6 +46,7 @@ import {
   taskQuerySchema,
   verifyBearerApiKey,
 } from "./service.ts";
+import { createStreamRoutes, StreamLimiter } from "./stream.ts";
 import {
   cancelTask,
   deleteTask,
@@ -62,6 +63,7 @@ type Dependencies = {
   storage: LocalStorage;
   catalog: Map<string, Deployment>;
   boss: Boss;
+  limiter?: StreamLimiter;
 };
 const MAX_API_KEYS_PER_USER = 50;
 const createApiKeySchema = z.strictObject({
@@ -99,7 +101,8 @@ function isSafelyInlineMime(mimeType: string | null): boolean {
   return ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"].includes(mimeType);
 }
 
-export function createApp({ db, auth, env, storage, catalog, boss }: Dependencies) {
+export function createApp({ db, auth, env, storage, catalog, boss, limiter }: Dependencies) {
+  const streamLimiter = limiter ?? new StreamLimiter(env.MAX_ACTIVE_TASKS_PER_USER);
   const app = new Hono<{
     Variables: {
       ownerId: string;
@@ -497,6 +500,7 @@ export function createApp({ db, auth, env, storage, catalog, boss }: Dependencie
     return c.body(null, 204);
   });
 
+  app.route("/api/v1/stream", createStreamRoutes({ db, env, catalog, limiter: streamLimiter }));
   app.route("/api/v1/admin", createAdminRoutes({ db, env, staticCatalog: catalog }));
 
   app.onError((error, c) => {

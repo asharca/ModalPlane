@@ -89,6 +89,12 @@ export function Keys() {
   const sampleDocModel =
     models.find((m) => m.operation === "document.parse")?.id ?? "mineru-doc-parse";
 
+  const sampleTtsModel =
+    models.find((m) => m.operation === "audio.synthesize")?.id ?? "cosyvoice-tts";
+  const sampleAsrModel =
+    models.find((m) => m.operation === "audio.transcribe")?.id ?? "funasr-transcribe";
+  const wsOrigin = origin.replace(/^http/, "ws");
+
   const snippets = useMemo(
     () => ({
       models: [
@@ -189,8 +195,38 @@ export function Keys() {
         "  --save-dir ./out-report \\",
         "  --json",
       ].join("\n"),
+      streaming: [
+        "# 1) 流式 TTS（SSE 分块返回 base64 PCM/音频）",
+        `curl -N -sS -X POST "${origin}/api/v1/stream/tts" \\`,
+        `  -H "Authorization: Bearer ${credentialPlaceholder}" \\`,
+        '  -H "Content-Type: application/json" \\',
+        `  -d '{"deploymentId":"${sampleTtsModel}","text":"你好，欢迎体验流式语音合成。"}'`,
+        "",
+        "# 2) 流式 TTS（原始二进制流输出，适合直接管道播放）",
+        `curl -sS -X POST "${origin}/api/v1/stream/tts" \\`,
+        `  -H "Authorization: Bearer ${credentialPlaceholder}" \\`,
+        '  -H "Content-Type: application/json" \\',
+        `  -d '{"deploymentId":"${sampleTtsModel}","text":"你好，正在实时输出 PCM 流。","format":"binary"}' > speech.pcm`,
+        "",
+        "# 3) 流式 ASR（SSE 分段返回 WAV 转写或原生 FunASR 2pass）",
+        `curl -N -sS -X POST "${origin}/api/v1/stream/asr" \\`,
+        `  -H "Authorization: Bearer ${credentialPlaceholder}" \\`,
+        `  -F "deploymentId=${sampleAsrModel}" -F "file=@sample.wav" -F "chunkSeconds=20"`,
+        "",
+        `# 4) WebSocket 双向实时语音端点（支持 Authorization: Bearer 鉴权）`,
+        `#    TTS: ${wsOrigin}/api/v1/ws/tts  (start -> text -> flush / cancel / end)`,
+        `#    ASR: ${wsOrigin}/api/v1/ws/asr  (start -> PCM16 二进制帧 -> commit / end)`,
+      ].join("\n"),
     }),
-    [credentialPlaceholder, origin, sampleDocModel, sampleTextModel],
+    [
+      credentialPlaceholder,
+      origin,
+      sampleAsrModel,
+      sampleDocModel,
+      sampleTextModel,
+      sampleTtsModel,
+      wsOrigin,
+    ],
   );
 
   const copyText = async (value: string, id: string) => {
@@ -440,6 +476,7 @@ export function Keys() {
           <Tabs defaultValue="mcp" variant="pill">
             <TabsList>
               <TabsTrigger value="mcp">MCP 接入</TabsTrigger>
+              <TabsTrigger value="streaming">流式语音 (SSE/WS)</TabsTrigger>
               <TabsTrigger value="cli">CLI 命令行</TabsTrigger>
               <TabsTrigger value="models">获取模型列表</TabsTrigger>
               <TabsTrigger value="text">文本推理任务</TabsTrigger>
@@ -447,34 +484,36 @@ export function Keys() {
               <TabsTrigger value="python">Python 示例</TabsTrigger>
             </TabsList>
 
-            {(["mcp", "cli", "models", "text", "upload", "python"] as const).map((tabKey) => (
-              <TabsContent key={tabKey} value={tabKey} className="mt-4">
-                <div className="relative rounded-xl border border-border bg-muted/40">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="absolute top-2 right-2 z-10 h-7 px-2.5 text-[11px]"
-                    onClick={() => void copyText(snippets[tabKey], `snippet-${tabKey}`)}
-                  >
-                    {copiedId === `snippet-${tabKey}` ? (
-                      <>
-                        <Check className="size-3 text-emerald-500" />
-                        已复制
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="size-3" />
-                        复制代码
-                      </>
-                    )}
-                  </Button>
-                  <pre className="overflow-x-auto p-4 pr-24 font-mono text-xs leading-6 text-foreground">
-                    <code>{snippets[tabKey]}</code>
-                  </pre>
-                </div>
-              </TabsContent>
-            ))}
+            {(["mcp", "streaming", "cli", "models", "text", "upload", "python"] as const).map(
+              (tabKey) => (
+                <TabsContent key={tabKey} value={tabKey} className="mt-4">
+                  <div className="relative rounded-xl border border-border bg-muted/40">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="absolute top-2 right-2 z-10 h-7 px-2.5 text-[11px]"
+                      onClick={() => void copyText(snippets[tabKey], `snippet-${tabKey}`)}
+                    >
+                      {copiedId === `snippet-${tabKey}` ? (
+                        <>
+                          <Check className="size-3 text-emerald-500" />
+                          已复制
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="size-3" />
+                          复制代码
+                        </>
+                      )}
+                    </Button>
+                    <pre className="overflow-x-auto p-4 pr-24 font-mono text-xs leading-6 text-foreground">
+                      <code>{snippets[tabKey]}</code>
+                    </pre>
+                  </div>
+                </TabsContent>
+              ),
+            )}
           </Tabs>
         </CardContent>
       </Card>

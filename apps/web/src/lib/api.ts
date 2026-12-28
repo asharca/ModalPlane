@@ -87,6 +87,8 @@ const messages: Record<string, string> = {
     "当前授权仅为只读权限，无法自动创建 API 密钥；请重新授权并勾选读写权限。",
   MODEL_DISCOVERY_FAILED: "拉取上游模型列表失败，请确认连接地址、协议路径与密钥有效。",
   UPSTREAM_MCP_FAILED: "调用上游平台 MCP 接口失败，请确认授权有效或稍后重试。",
+  STREAMING_NOT_SUPPORTED: "当前模型部署不支持流式传输接口。",
+  RATE_LIMIT_EXCEEDED: "请求过于频繁，请稍后重试。",
 };
 
 export const errorCodeMessage = (code: string): string | undefined =>

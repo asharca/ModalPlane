@@ -22,6 +22,7 @@ import { decryptSecret, encryptSecret } from "@modalplane/runtime/secrets";
 import { asc, count, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import WebSocket from "ws";
 import { z } from "zod";
 import {
   connectionTargetsForGroup,
@@ -243,8 +244,32 @@ export function createAdminRoutes({ db, env, staticCatalog }: AdminDeps) {
       apiKey = decryptSecret(env.BETTER_AUTH_SECRET, conn.encryptedApiKey, conn.id);
     }
     const base = conn.baseUrl.replace(/\/+$/, "");
-    const isGemini = /\/v1beta(\/|$)/.test(base);
     const started = Date.now();
+    if (base.startsWith("ws://") || base.startsWith("wss://")) {
+      const ok = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (result: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try {
+            ws.terminate();
+          } catch {
+            /* Ignore terminate error. */
+          }
+          resolve(result);
+        };
+        const ws = new WebSocket(base, {
+          handshakeTimeout: 5000,
+          ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+        });
+        const timer = setTimeout(() => finish(false), 5000);
+        ws.on("open", () => finish(true));
+        ws.on("error", () => finish(false));
+      });
+      return c.json({ ok, status: ok ? 101 : 0, latencyMs: Date.now() - started });
+    }
+    const isGemini = /\/v1beta(\/|$)/.test(base);
     const probePaths = ["/models", "/health", "/healthz", "/"];
     let lastStatus = 0;
     let reachable = false;

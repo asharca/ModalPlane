@@ -8,6 +8,7 @@ export type TaskStatus =
   | "failed"
   | "canceled";
 export type OutputKind = "text" | "json" | "document" | "image" | "audio" | "video";
+export type StreamTransport = "sse" | "ws";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** One named input a deployment accepts. Limits are the effective ones after configuration narrowing. */
@@ -42,6 +43,7 @@ export type PublicDeployment = {
   inputs: InputSlot[];
   outputs: OutputKind[];
   supportsCancel: boolean;
+  streaming?: readonly StreamTransport[];
   parameterSchema: Record<string, unknown>;
 };
 /** Server-only connection descriptor for a deployment. */

@@ -95,6 +95,7 @@ const transcriptionDescriptor: AdapterDescriptor = {
   replaySafe: false,
   supportsCancel: false,
   requiresConnection: true,
+  streaming: ["sse", "ws"],
 };
 
 const audioChatDescriptor: AdapterDescriptor = {
@@ -134,6 +135,7 @@ const speechDescriptor: AdapterDescriptor = {
   replaySafe: false,
   supportsCancel: false,
   requiresConnection: true,
+  streaming: ["sse", "ws"],
 };
 
 const imageGenerateDescriptor: AdapterDescriptor = {
@@ -300,6 +302,43 @@ const funasrBatchDescriptor: AdapterDescriptor = {
   replaySafe: false,
   supportsCancel: false,
   requiresConnection: true,
+  streaming: ["sse", "ws"],
+};
+
+const funasrStreamDescriptor: AdapterDescriptor = {
+  id: "funasr.stream",
+  operation: "audio.transcribe",
+  inputs: [
+    {
+      name: "audio",
+      label: "音频",
+      type: "asset",
+      required: true,
+      maxItems: 1,
+      maxBytes: 50 * MiB,
+      mimeTypes: [
+        "audio/mpeg",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/ogg",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/x-m4a",
+        "audio/mp4",
+        "audio/webm",
+      ],
+    },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    mode: z.enum(["2pass", "online", "offline"]).default("2pass"),
+    itn: z.boolean().default(true),
+    hotwords: z.string().max(2000).optional(),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+  streaming: ["sse", "ws"],
 };
 
 const cosyvoicePresetDescriptor: AdapterDescriptor = {
@@ -313,6 +352,7 @@ const cosyvoicePresetDescriptor: AdapterDescriptor = {
   replaySafe: false,
   supportsCancel: false,
   requiresConnection: true,
+  streaming: ["sse", "ws"],
 };
 
 const anthropicMessagesDescriptor: AdapterDescriptor = {
@@ -492,6 +532,7 @@ export const descriptors: Readonly<Record<string, AdapterDescriptor>> = Object.f
     videoGenerateDescriptor,
     mineruDescriptor,
     funasrBatchDescriptor,
+    funasrStreamDescriptor,
     cosyvoicePresetDescriptor,
     anthropicMessagesDescriptor,
     anthropicVisionDescriptor,
