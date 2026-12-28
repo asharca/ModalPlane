@@ -172,6 +172,42 @@ export type OAuthImportSessionSnapshot = {
 
 export type UserRole = "user" | "admin";
 
+export type AdminUserSummary = {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+};
+
+export type AdminUserSnapshot = AdminUserSummary & {
+  createdAt: string;
+  stats: {
+    totalTasks: number;
+    activeTasks: number;
+    assetCount: number;
+    storageBytes: number;
+    apiKeyCount: number;
+  };
+};
+
+export type AdminOverviewSnapshot = {
+  userCount: number;
+  adminCount: number;
+  totalTasks: number;
+  activeTasks: number;
+  assetCount: number;
+  storageBytes: number;
+  enabledDeployments: number;
+};
+
+export type AdminTaskSnapshot = TaskSnapshot & {
+  owner: AdminUserSummary;
+};
+
+export type AdminAssetSnapshot = AssetSnapshot & {
+  owner: AdminUserSummary;
+};
+
 export type ApiKeySnapshot = {
   id: string;
   name: string | null;

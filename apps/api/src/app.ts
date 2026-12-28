@@ -17,12 +17,7 @@ import { apikey, assets, taskEvents, tasks, user } from "@modalplane/database/sc
 import { publicDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import type { Boss } from "@modalplane/runtime/queue";
-import {
-  detectAllowedMime,
-  type LocalStorage,
-  parseByteRange,
-  StorageError,
-} from "@modalplane/storage";
+import { detectAllowedMime, type LocalStorage, StorageError } from "@modalplane/storage";
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -43,6 +38,7 @@ import {
   getCurrentUserSnapshot,
   queryUserAssets,
   queryUserTasks,
+  serveAssetDownload,
   taskQuerySchema,
   verifyBearerApiKey,
 } from "./service.ts";
@@ -92,13 +88,6 @@ function apiKeyDto(row: {
     lastRequest: iso(row.lastRequest),
     expiresAt: iso(row.expiresAt),
   };
-}
-
-function isSafelyInlineMime(mimeType: string | null): boolean {
-  if (!mimeType) return false;
-  if (mimeType === "application/pdf") return true;
-  if (mimeType.startsWith("audio/") || mimeType.startsWith("video/")) return true;
-  return ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"].includes(mimeType);
 }
 
 export function createApp({ db, auth, env, storage, catalog, boss, limiter }: Dependencies) {
@@ -400,40 +389,7 @@ export function createApp({ db, auth, env, storage, catalog, boss, limiter }: De
       .where(and(eq(assets.id, id), eq(assets.ownerId, c.get("ownerId"))));
     assertOwnedReadyAsset(asset, c.get("ownerId"));
     if (!asset) throw new DomainError("ASSET_NOT_FOUND", 404);
-    const info = await storage.stat(asset.storageKey).catch(() => {
-      throw new DomainError("ASSET_FILE_MISSING", 410);
-    });
-    const forceDownload = c.req.query("download") === "1";
-    const disposition =
-      !forceDownload && isSafelyInlineMime(asset.mimeType) ? "inline" : "attachment";
-    c.header("Content-Type", asset.mimeType ?? "application/octet-stream");
-    c.header(
-      "Content-Disposition",
-      `${disposition}; filename*=UTF-8''${encodeURIComponent(asset.filename)}`,
-    );
-    c.header("Accept-Ranges", "bytes");
-    c.header("Cache-Control", "private, no-store");
-
-    const range = parseByteRange(c.req.header("Range"), info.size);
-    if (range === "invalid") {
-      c.header("Content-Range", `bytes */${info.size}`);
-      return c.body(null, 416);
-    }
-    if (range) {
-      c.header("Content-Range", `bytes ${range.start}-${range.end}/${info.size}`);
-      c.header("Content-Length", String(range.end - range.start + 1));
-      return new Response(
-        Readable.toWeb(
-          storage.read(asset.storageKey, { start: range.start, end: range.end }),
-        ) as ReadableStream,
-        { status: 206, headers: c.res.headers },
-      );
-    }
-
-    c.header("Content-Length", String(info.size));
-    return new Response(Readable.toWeb(storage.read(asset.storageKey)) as ReadableStream, {
-      headers: c.res.headers,
-    });
+    return serveAssetDownload(c, storage, asset);
   });
 
   app.delete("/api/v1/assets/:id", async (c) => {
@@ -501,7 +457,7 @@ export function createApp({ db, auth, env, storage, catalog, boss, limiter }: De
   });
 
   app.route("/api/v1/stream", createStreamRoutes({ db, env, catalog, limiter: streamLimiter }));
-  app.route("/api/v1/admin", createAdminRoutes({ db, env, staticCatalog: catalog }));
+  app.route("/api/v1/admin", createAdminRoutes({ db, env, storage, boss, staticCatalog: catalog }));
 
   app.onError((error, c) => {
     if (error instanceof DomainError)

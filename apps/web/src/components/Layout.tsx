@@ -2,6 +2,7 @@ import { isTerminal } from "@modalplane/core/policy";
 import type { PublicDeployment, TaskSnapshot } from "@modalplane/core/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUpRight,
   BookOpen,
   Boxes,
   Command,
@@ -12,8 +13,10 @@ import {
   Menu,
   MoreHorizontal,
   Settings2,
+  Shield,
   SlidersHorizontal,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -100,6 +103,28 @@ function SidebarFooterContent({
           />
         </div>
       )}
+      {user.role === "admin" &&
+        (!compact ? (
+          <button
+            type="button"
+            onClick={() => onNavigate("/admin/tasks")}
+            className="flex h-9 w-full items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-2.5 text-xs font-medium text-accent outline-none transition-colors hover:bg-accent/15 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Shield className="size-3.5 shrink-0" />
+            <span className="truncate">管理后台</span>
+            <ArrowUpRight className="ml-auto size-3.5 shrink-0 opacity-80" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="进入管理后台"
+            title="进入管理后台"
+            onClick={() => onNavigate("/admin/tasks")}
+            className="grid size-9 place-items-center self-center rounded-lg border border-accent/30 bg-accent/10 text-accent outline-none transition-colors hover:bg-accent/15 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Shield className="size-[18px]" />
+          </button>
+        ))}
       {!compact && (
         <div className="rounded-lg border border-border/60 bg-background/60 px-2.5 py-2">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
@@ -155,6 +180,22 @@ function SidebarFooterContent({
           </p>
           <p className="truncate px-2.5 pb-1.5 text-[10px] text-muted-foreground">{user.email}</p>
           <div className="my-1 h-px bg-border" />
+          {user.role === "admin" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onNavigate("/admin/tasks");
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-accent outline-none transition-colors hover:bg-accent/10 focus-visible:bg-accent/10"
+              >
+                <Shield className="size-3.5 shrink-0" />
+                进入管理后台
+              </button>
+              <div className="my-1 h-px bg-border" />
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -307,21 +348,12 @@ export function Layout() {
           { id: "/models", label: "模型目录", icon: <Boxes /> },
           { id: "/keys", label: "API 密钥", icon: <KeyRound /> },
           { id: "/docs", label: "API 文档", icon: <BookOpen /> },
-          ...(user.role === "admin"
-            ? [
-                {
-                  id: "/admin/models",
-                  label: "模型配置管理",
-                  icon: <SlidersHorizontal />,
-                },
-              ]
-            : []),
           { id: "/settings", label: "部署与配额", icon: <Settings2 /> },
         ],
       },
     ];
     return base;
-  }, [activeTaskCount, user.role]);
+  }, [activeTaskCount]);
 
   const commandItems: CommandItem[] = useMemo(() => {
     const navItems: CommandItem[] = [
@@ -370,9 +402,30 @@ export function Layout() {
       ...(user.role === "admin"
         ? [
             {
+              id: "nav-admin-tasks",
+              label: "管理后台 · 全站任务",
+              group: "管理后台",
+              icon: ListChecks,
+              onSelect: () => navigate("/admin/tasks"),
+            },
+            {
+              id: "nav-admin-assets",
+              label: "管理后台 · 全站资产",
+              group: "管理后台",
+              icon: FolderOpen,
+              onSelect: () => navigate("/admin/assets"),
+            },
+            {
+              id: "nav-admin-users",
+              label: "管理后台 · 用户与配额",
+              group: "管理后台",
+              icon: Users,
+              onSelect: () => navigate("/admin/users"),
+            },
+            {
               id: "nav-admin-models",
-              label: "管理模型连接与部署",
-              group: "管理员",
+              label: "管理后台 · 模型配置",
+              group: "管理后台",
               icon: SlidersHorizontal,
               onSelect: () => navigate("/admin/models"),
             },

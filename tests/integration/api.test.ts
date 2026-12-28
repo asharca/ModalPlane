@@ -451,6 +451,183 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
     ).toBe(204);
   });
 
+  it("exposes cross-user admin console endpoints while keeping personal endpoints isolated", async () => {
+    const bobId = userIds[1];
+    const bobPdf = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n";
+    const uploadSlot = await app.request("/api/v1/uploads", {
+      method: "POST",
+      headers: headers(bob),
+      body: JSON.stringify({ filename: "bob-private.pdf", byteSize: Buffer.byteLength(bobPdf) }),
+    });
+    expect(uploadSlot.status).toBe(201);
+    const { asset: bobAsset, uploadUrl } = (await uploadSlot.json()) as {
+      asset: { id: string };
+      uploadUrl: string;
+    };
+    const putBody = await app.request(uploadUrl, {
+      method: "PUT",
+      headers: { Origin: origin, Cookie: bob, "Content-Type": "application/octet-stream" },
+      body: bobPdf,
+    });
+    expect(putBody.status).toBe(200);
+
+    const bobTaskRes = await app.request("/api/v1/tasks", {
+      method: "POST",
+      headers: { ...headers(bob), "Idempotency-Key": randomUUID() },
+      body: JSON.stringify({
+        operation: "system.echo",
+        deploymentId: "demo-echo",
+        inputs: [{ slot: "text", type: "text", text: "bob private task" }],
+        parameters: { delayMs: 0 },
+      }),
+    });
+    expect(bobTaskRes.status).toBe(202);
+    const bobTaskId = ((await bobTaskRes.json()) as { task: { id: string } }).task.id;
+
+    // Regular user cannot reach admin console endpoints.
+    expect((await app.request("/api/v1/admin/overview", { headers: { Cookie: bob } })).status).toBe(
+      403,
+    );
+    expect((await app.request("/api/v1/admin/tasks", { headers: { Cookie: bob } })).status).toBe(
+      403,
+    );
+    expect((await app.request("/api/v1/admin/assets", { headers: { Cookie: bob } })).status).toBe(
+      403,
+    );
+    expect((await app.request("/api/v1/admin/users", { headers: { Cookie: bob } })).status).toBe(
+      403,
+    );
+
+    // Admin Bearer API key also cannot reach admin console endpoints.
+    const adminKeyRes = await app.request("/api/v1/api-keys", {
+      method: "POST",
+      headers: headers(alice),
+      body: JSON.stringify({ name: "Admin Console Denied Key" }),
+    });
+    expect(adminKeyRes.status).toBe(201);
+    const adminKey = (await adminKeyRes.json()) as { id: string; key: string };
+    expect(
+      (
+        await app.request("/api/v1/admin/overview", {
+          headers: { Authorization: `Bearer ${adminKey.key}` },
+        })
+      ).status,
+    ).toBe(403);
+    await app.request(`/api/v1/api-keys/${adminKey.id}`, {
+      method: "DELETE",
+      headers: headers(alice),
+    });
+
+    // Personal endpoints remain strictly isolated even for admins.
+    const personalTasks = (await (
+      await app.request("/api/v1/tasks?limit=100", { headers: { Cookie: alice } })
+    ).json()) as { items: Array<{ id: string }> };
+    expect(personalTasks.items.some((t) => t.id === bobTaskId)).toBe(false);
+    const personalAssets = (await (
+      await app.request("/api/v1/assets?limit=100", { headers: { Cookie: alice } })
+    ).json()) as { items: Array<{ id: string }> };
+    expect(personalAssets.items.some((a) => a.id === bobAsset.id)).toBe(false);
+
+    // Admin session can inspect overview, users, tasks (detail + events), and assets (Range).
+    const overview = (await (
+      await app.request("/api/v1/admin/overview", { headers: { Cookie: alice } })
+    ).json()) as { userCount: number; totalTasks: number; assetCount: number };
+    expect(overview.userCount).toBeGreaterThanOrEqual(2);
+    expect(overview.totalTasks).toBeGreaterThanOrEqual(1);
+    expect(overview.assetCount).toBeGreaterThanOrEqual(1);
+
+    const adminUsers = (await (
+      await app.request("/api/v1/admin/users?limit=100", { headers: { Cookie: alice } })
+    ).json()) as {
+      items: Array<{ id: string; stats: { totalTasks: number; assetCount: number } }>;
+    };
+    const bobEntry = adminUsers.items.find((u) => u.id === bobId);
+    expect(bobEntry).toBeDefined();
+    expect(bobEntry?.stats.totalTasks).toBeGreaterThanOrEqual(1);
+    expect(bobEntry?.stats.assetCount).toBeGreaterThanOrEqual(1);
+
+    const adminTasks = (await (
+      await app.request(`/api/v1/admin/tasks?ownerId=${encodeURIComponent(bobId)}`, {
+        headers: { Cookie: alice },
+      })
+    ).json()) as { items: Array<{ id: string; owner: { id: string } }> };
+    expect(adminTasks.items.some((t) => t.id === bobTaskId && t.owner.id === bobId)).toBe(true);
+
+    const adminTaskDetail = await app.request(`/api/v1/admin/tasks/${bobTaskId}`, {
+      headers: { Cookie: alice },
+    });
+    expect(adminTaskDetail.status).toBe(200);
+    expect(((await adminTaskDetail.json()) as { owner: { id: string } }).owner.id).toBe(bobId);
+
+    const adminEvents = await app.request(`/api/v1/admin/tasks/${bobTaskId}/events`, {
+      headers: { Cookie: alice },
+    });
+    expect(adminEvents.status).toBe(200);
+    expect(((await adminEvents.json()) as { items: unknown[] }).items.length).toBeGreaterThan(0);
+
+    const adminAssets = (await (
+      await app.request(`/api/v1/admin/assets?ownerId=${encodeURIComponent(bobId)}`, {
+        headers: { Cookie: alice },
+      })
+    ).json()) as { items: Array<{ id: string; owner: { id: string } }> };
+    expect(adminAssets.items.some((a) => a.id === bobAsset.id && a.owner.id === bobId)).toBe(true);
+
+    const rangeDl = await app.request(`/api/v1/admin/assets/${bobAsset.id}/download`, {
+      headers: { Cookie: alice, Range: "bytes=0-3" },
+    });
+    expect(rangeDl.status).toBe(206);
+    expect(await rangeDl.text()).toBe("%PDF");
+
+    // Admin can cancel and then delete another user's task, and delete unreferenced assets.
+    const cancelRes = await app.request(`/api/v1/admin/tasks/${bobTaskId}/cancel`, {
+      method: "POST",
+      headers: headers(alice),
+    });
+    expect(cancelRes.status).toBe(200);
+    expect(((await cancelRes.json()) as { status: string }).status).toBe("canceled");
+
+    expect(
+      (
+        await app.request(`/api/v1/admin/tasks/${bobTaskId}`, {
+          method: "DELETE",
+          headers: headers(alice),
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await app.request(`/api/v1/admin/assets/${bobAsset.id}`, {
+          method: "DELETE",
+          headers: headers(alice),
+        })
+      ).status,
+    ).toBe(204);
+
+    // Self-demotion is blocked; promoting and demoting another user works.
+    const selfDemote = await app.request(`/api/v1/admin/users/${aliceId}/role`, {
+      method: "PUT",
+      headers: headers(alice),
+      body: JSON.stringify({ role: "user" }),
+    });
+    expect(selfDemote.status).toBe(409);
+
+    const promoteBob = await app.request(`/api/v1/admin/users/${bobId}/role`, {
+      method: "PUT",
+      headers: headers(alice),
+      body: JSON.stringify({ role: "admin" }),
+    });
+    expect(promoteBob.status).toBe(200);
+    expect(((await promoteBob.json()) as { role: string }).role).toBe("admin");
+
+    const demoteBob = await app.request(`/api/v1/admin/users/${bobId}/role`, {
+      method: "PUT",
+      headers: headers(alice),
+      body: JSON.stringify({ role: "user" }),
+    });
+    expect(demoteBob.status).toBe(200);
+    expect(((await demoteBob.json()) as { role: string }).role).toBe("user");
+  });
+
   it("allows deleting terminal tasks while protecting active tasks", async () => {
     const created = await (await create("to-delete")).json();
     expect(

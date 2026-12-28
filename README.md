@@ -36,7 +36,8 @@
   - `openai-compatible.video-frames`（`video.describe`）：基于 `ffmpeg`/`ffprobe` 隔离抽帧的视频理解；
   - `openai-compatible.video-generate`（`video.generate`）：异步远端视频生成（`waiting`/`resume` 轮询）；
   - `demo.echo`（`system.echo`）：仅通过 `ENABLE_DEMO_ADAPTER=true` 启用的非 AI 链路测试适配器。
-- **管理员在线模型管理 + OAuth 授权导入 + AES-256-GCM 凭据加密**：
+- **独立管理后台侧边栏 + 在线模型管理 + OAuth 授权导入 + AES-256-GCM 凭据加密**：
+  - 个人侧边栏严格只保留个人工作区功能；管理员可通过独立管理后台侧边栏（`/admin/tasks`、`/admin/assets`、`/admin/users`、`/admin/models`）跨账户巡检与管理全站任务（含产物预览/下载、代取消与删除）、全站资产、用户配额与角色（禁止自降级与降级最后一位管理员），并可一键返回个人工作台；
   - 管理员可在 `/admin/models` 通过 OAuth 2.1（PKCE + 动态客户端注册，兼容 Sub2API 网关）一键授权接入上游平台分组、自动签发专用加密密钥并批量导入全部模型能力，也可对任意已有连接点击「同步模型」；
   - 管理员也可手动新增/编辑/测试上游 API 连接与多模态部署，保存后即时生效，无需重启；
   - API Key 在服务端使用由 `BETTER_AUTH_SECRET` 派生的密钥通过 AES-256-GCM（绑定 `connectionId` AAD）加密存储，绝不回显给浏览器；

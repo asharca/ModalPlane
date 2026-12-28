@@ -1,13 +1,18 @@
 import type { CurrentUserSnapshot } from "@modalplane/core/types";
 import { useQuery } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { AdminLayout } from "@/components/AdminLayout.tsx";
 import { ErrorNotice, Loading } from "@/components/common.tsx";
 import { Layout } from "@/components/Layout.tsx";
 import { Button } from "@/components/motion/button";
 import { request } from "@/lib/api.ts";
 import { authClient } from "@/lib/auth.ts";
 import { UserContext } from "@/lib/user.ts";
+import { AdminAssets } from "@/pages/AdminAssets.tsx";
 import { AdminModels } from "@/pages/AdminModels.tsx";
+import { AdminTaskDetail } from "@/pages/AdminTaskDetail.tsx";
+import { AdminTasks } from "@/pages/AdminTasks.tsx";
+import { AdminUsers } from "@/pages/AdminUsers.tsx";
 import { Assets } from "@/pages/Assets.tsx";
 import { Keys } from "@/pages/Keys.tsx";
 import { Login } from "@/pages/Login.tsx";
@@ -38,7 +43,7 @@ function Authenticated() {
 
   return (
     <UserContext.Provider value={meQuery.data}>
-      <Layout />
+      <Outlet />
     </UserContext.Provider>
   );
 }
@@ -52,16 +57,26 @@ export function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route element={<Authenticated />}>
-          <Route index element={<Navigate to="/workspace" replace />} />
-          <Route path="/workspace" element={<Workspace />} />
-          <Route path="/models" element={<Models />} />
-          <Route path="/admin/models" element={<AdminModels />} />
-          <Route path="/tasks" element={<Tasks />} />
-          <Route path="/tasks/:id" element={<TaskDetail />} />
-          <Route path="/assets" element={<Assets />} />
-          <Route path="/keys" element={<Keys />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/workspace" replace />} />
+          <Route element={<Layout />}>
+            <Route index element={<Navigate to="/workspace" replace />} />
+            <Route path="/workspace" element={<Workspace />} />
+            <Route path="/models" element={<Models />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/tasks/:id" element={<TaskDetail />} />
+            <Route path="/assets" element={<Assets />} />
+            <Route path="/keys" element={<Keys />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/workspace" replace />} />
+          </Route>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<Navigate to="/admin/tasks" replace />} />
+            <Route path="tasks" element={<AdminTasks />} />
+            <Route path="tasks/:id" element={<AdminTaskDetail />} />
+            <Route path="assets" element={<AdminAssets />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="models" element={<AdminModels />} />
+            <Route path="*" element={<Navigate to="/admin/tasks" replace />} />
+          </Route>
         </Route>
       </Routes>
     </BrowserRouter>

@@ -32,7 +32,8 @@ interface ModelAdapter {
 
 ## 安全与下载范围支持
 
-- `GET /api/v1/assets/:id/download` 支持 `Accept-Ranges: bytes` 与单段 `Range`（返回 `206 Partial Content` 或 `416`），满足浏览器音视频播放器自由拖拽。
+- **个人与管理员双侧边栏及权限边界**：个人端接口（`/api/v1/tasks*`、`/api/v1/assets*`、`/api/v1/api-keys*`、`/mcp`、`/api/v1/stream/*`、`/api/v1/ws/*`）始终强制按当前用户 `ownerId` 隔离；全站任务、资产、用户与模型管理接口一律挂载于 `/api/v1/admin/*`，仅限 `authType === "session" && ownerRole === "admin"` 访问（API 密钥与普通用户一律返回 `403`）。前端为管理员提供独立的管理后台侧边栏（`/admin/*`），个人侧边栏保持纯净不混入管理导航。
+- `GET /api/v1/assets/:id/download`（个人）与 `GET /api/v1/admin/assets/:id/download`（管理员）共享 `serveAssetDownload`，支持 `Accept-Ranges: bytes` 与单段 `Range`（返回 `206 Partial Content` 或 `416`），满足浏览器音视频播放器自由拖拽。
 - 仅对经魔数验证的安全光栅图片（PNG/JPEG/WebP/GIF/BMP）、音视频和 PDF 在非 `?download=1` 时返回 `inline`，其余或显式 `?download=1` 一律 `attachment` 并始终附带 `X-Content-Type-Options: nosniff`。Markdown 输出通过 `react-markdown` 安全渲染，不执行上游 HTML。
 
 ## 数据迁移约定

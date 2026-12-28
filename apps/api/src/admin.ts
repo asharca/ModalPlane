@@ -1,6 +1,11 @@
 import { demoDescriptor, getDescriptor } from "@modalplane/adapters/descriptors";
 import { DomainError, operationSchema, slotNameSchema } from "@modalplane/core";
 import type {
+  AdminAssetSnapshot,
+  AdminOverviewSnapshot,
+  AdminTaskSnapshot,
+  AdminUserSnapshot,
+  AdminUserSummary,
   Deployment,
   DiscoveredDeploymentCandidate,
   ManagedDeploymentSnapshot,
@@ -9,7 +14,15 @@ import type {
   UserRole,
 } from "@modalplane/core/types";
 import type { Database } from "@modalplane/database";
-import { modelConnections, modelDeployments } from "@modalplane/database/schema";
+import {
+  apikey,
+  assets,
+  modelConnections,
+  modelDeployments,
+  taskEvents,
+  tasks,
+  user,
+} from "@modalplane/database/schema";
 import {
   DEMO_DEPLOYMENT_ID,
   deploymentFrom,
@@ -18,8 +31,10 @@ import {
   validateConnectionUrl,
 } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
+import type { Boss } from "@modalplane/runtime/queue";
 import { decryptSecret, encryptSecret } from "@modalplane/runtime/secrets";
-import { asc, count, eq } from "drizzle-orm";
+import type { LocalStorage } from "@modalplane/storage";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import WebSocket from "ws";
@@ -42,14 +57,64 @@ import {
   startGatewayOAuth,
   suggestDeploymentsForModels,
 } from "./gateway-import.ts";
+import {
+  assetDto,
+  assetQuerySchema,
+  buildAssetKindCondition,
+  deleteUserAsset,
+  escapeLike,
+  pageSchema,
+  serveAssetDownload,
+  taskQuerySchema,
+} from "./service.ts";
+import {
+  cancelTask,
+  deleteTask,
+  loadLiveCatalog,
+  serializeTask,
+  serializeTaskDetail,
+} from "./tasks.ts";
 
 type AdminDeps = {
   db: Database;
   env: Environment;
+  storage: LocalStorage;
+  boss: Boss;
   staticCatalog: Map<string, Deployment>;
 };
 
 const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/);
+const userIdSchema = z.string().trim().min(1).max(128);
+const adminUserRoleSchema = z.strictObject({
+  role: z.enum(["user", "admin"]),
+});
+const adminUsersQuerySchema = pageSchema.extend({
+  role: z.enum(["user", "admin"]).optional(),
+  q: z.string().trim().max(120).optional(),
+});
+const adminTaskQuerySchema = taskQuerySchema.extend({
+  ownerId: userIdSchema.optional(),
+});
+const adminAssetQuerySchema = assetQuerySchema.extend({
+  ownerId: userIdSchema.optional(),
+  status: z.enum(["pending", "uploading", "ready", "rejected"]).optional(),
+});
+const ACTIVE_TASK_STATUSES = ["queued", "running", "cancel_requested"] as const;
+const COUNTED_ASSET_STATUSES = ["pending", "uploading", "ready"] as const;
+
+function userSummary(row: {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}): AdminUserSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role === "admin" ? "admin" : "user",
+  };
+}
 
 const connectionBodySchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
@@ -152,7 +217,7 @@ function deploymentSnapshot(row: typeof modelDeployments.$inferSelect): ManagedD
   };
 }
 
-export function createAdminRoutes({ db, env, staticCatalog }: AdminDeps) {
+export function createAdminRoutes({ db, env, storage, boss, staticCatalog }: AdminDeps) {
   const admin = new Hono<{
     Variables: {
       ownerId: string;
@@ -167,6 +232,364 @@ export function createAdminRoutes({ db, env, staticCatalog }: AdminDeps) {
       throw new DomainError("FORBIDDEN", 403);
     }
     await next();
+  });
+
+  admin.get("/overview", async (c) => {
+    const [[userTotals], [taskTotals], [assetTotals], liveCatalog] = await Promise.all([
+      db
+        .select({
+          total: count(),
+          admins: sql<string>`count(*) filter (where ${user.role} = 'admin')`,
+        })
+        .from(user),
+      db
+        .select({
+          total: count(),
+          active: sql<string>`count(*) filter (where ${inArray(tasks.status, ACTIVE_TASK_STATUSES)})`,
+        })
+        .from(tasks),
+      db
+        .select({
+          count: count(),
+          bytes: sql<string>`coalesce(sum(${assets.byteSize}), 0)`,
+        })
+        .from(assets)
+        .where(inArray(assets.status, COUNTED_ASSET_STATUSES)),
+      loadLiveCatalog(db, staticCatalog),
+    ]);
+    const overview: AdminOverviewSnapshot = {
+      userCount: Number(userTotals?.total ?? 0),
+      adminCount: Number(userTotals?.admins ?? 0),
+      totalTasks: Number(taskTotals?.total ?? 0),
+      activeTasks: Number(taskTotals?.active ?? 0),
+      assetCount: Number(assetTotals?.count ?? 0),
+      storageBytes: Number(assetTotals?.bytes ?? 0),
+      enabledDeployments: liveCatalog.size,
+    };
+    return c.json(overview);
+  });
+
+  admin.get("/users", async (c) => {
+    const query = adminUsersQuerySchema.parse(c.req.query());
+    const conditions = [];
+    if (query.role) conditions.push(eq(user.role, query.role));
+    if (query.q) {
+      const pattern = `%${escapeLike(query.q)}%`;
+      conditions.push(or(ilike(user.name, pattern), ilike(user.email, pattern)));
+    }
+    const where = conditions.length ? and(...conditions) : undefined;
+    const [rows, [totalRow]] = await Promise.all([
+      db
+        .select({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          createdAt: user.createdAt,
+        })
+        .from(user)
+        .where(where)
+        .orderBy(desc(user.createdAt), asc(user.id))
+        .limit(query.limit)
+        .offset(query.offset),
+      db.select({ count: count() }).from(user).where(where),
+    ]);
+
+    const ids = rows.map((row) => row.id);
+    const [taskStats, assetStats, keyStats] = ids.length
+      ? await Promise.all([
+          db
+            .select({
+              ownerId: tasks.ownerId,
+              total: count(),
+              active: sql<string>`count(*) filter (where ${inArray(tasks.status, ACTIVE_TASK_STATUSES)})`,
+            })
+            .from(tasks)
+            .where(inArray(tasks.ownerId, ids))
+            .groupBy(tasks.ownerId),
+          db
+            .select({
+              ownerId: assets.ownerId,
+              count: count(),
+              bytes: sql<string>`coalesce(sum(${assets.byteSize}), 0)`,
+            })
+            .from(assets)
+            .where(
+              and(inArray(assets.ownerId, ids), inArray(assets.status, COUNTED_ASSET_STATUSES)),
+            )
+            .groupBy(assets.ownerId),
+          db
+            .select({
+              ownerId: apikey.referenceId,
+              count: count(),
+            })
+            .from(apikey)
+            .where(inArray(apikey.referenceId, ids))
+            .groupBy(apikey.referenceId),
+        ])
+      : [[], [], []];
+
+    const taskByOwner = new Map(taskStats.map((row) => [row.ownerId, row]));
+    const assetByOwner = new Map(assetStats.map((row) => [row.ownerId, row]));
+    const keyByOwner = new Map(keyStats.map((row) => [row.ownerId, row]));
+
+    const items: AdminUserSnapshot[] = rows.map((row) => {
+      const t = taskByOwner.get(row.id);
+      const a = assetByOwner.get(row.id);
+      const k = keyByOwner.get(row.id);
+      return {
+        ...userSummary(row),
+        createdAt: row.createdAt.toISOString(),
+        stats: {
+          totalTasks: Number(t?.total ?? 0),
+          activeTasks: Number(t?.active ?? 0),
+          assetCount: Number(a?.count ?? 0),
+          storageBytes: Number(a?.bytes ?? 0),
+          apiKeyCount: Number(k?.count ?? 0),
+        },
+      };
+    });
+
+    return c.json({
+      items,
+      total: Number(totalRow?.count ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    });
+  });
+
+  admin.put("/users/:id/role", async (c) => {
+    const targetId = userIdSchema.parse(c.req.param("id"));
+    const input = adminUserRoleSchema.parse(await c.req.json());
+    if (targetId === c.get("ownerId") && input.role !== "admin") {
+      throw new DomainError("CANNOT_DEMOTE_SELF", 409);
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        })
+        .from(user)
+        .where(eq(user.id, targetId))
+        .for("update");
+      if (!target) throw new DomainError("NOT_FOUND", 404);
+      if (target.role === "admin" && input.role !== "admin") {
+        const admins = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(eq(user.role, "admin"))
+          .for("update");
+        if (admins.length <= 1) {
+          throw new DomainError("LAST_ADMIN_PROTECTED", 409);
+        }
+      }
+      if (target.role === input.role) return target;
+      const [saved] = await tx
+        .update(user)
+        .set({ role: input.role, updatedAt: new Date() })
+        .where(eq(user.id, targetId))
+        .returning({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        });
+      return saved;
+    });
+
+    return c.json(userSummary(updated));
+  });
+
+  admin.get("/tasks", async (c) => {
+    const query = adminTaskQuerySchema.parse(c.req.query());
+    const conditions = [];
+    if (query.ownerId) conditions.push(eq(tasks.ownerId, query.ownerId));
+    if (query.status) conditions.push(eq(tasks.status, query.status));
+    if (query.operation) conditions.push(sql`${tasks.request}->>'operation' = ${query.operation}`);
+    if (query.q) {
+      const pattern = `%${escapeLike(query.q)}%`;
+      conditions.push(
+        or(ilike(tasks.title, pattern), ilike(user.name, pattern), ilike(user.email, pattern)),
+      );
+    }
+    const where = conditions.length ? and(...conditions) : undefined;
+    const [rows, [totalRow]] = await Promise.all([
+      db
+        .select({
+          task: tasks,
+          owner: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+          },
+        })
+        .from(tasks)
+        .innerJoin(user, eq(tasks.ownerId, user.id))
+        .where(where)
+        .orderBy(desc(tasks.createdAt), desc(tasks.id))
+        .limit(query.limit)
+        .offset(query.offset),
+      db
+        .select({ count: count() })
+        .from(tasks)
+        .innerJoin(user, eq(tasks.ownerId, user.id))
+        .where(where),
+    ]);
+    const items: AdminTaskSnapshot[] = rows.map((row) => ({
+      ...serializeTask(row.task),
+      owner: userSummary(row.owner),
+    }));
+    return c.json({
+      items,
+      total: Number(totalRow?.count ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    });
+  });
+
+  admin.get("/tasks/:id", async (c) => {
+    const id = z.uuid().parse(c.req.param("id"));
+    const [row] = await db
+      .select({
+        task: tasks,
+        owner: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        },
+      })
+      .from(tasks)
+      .innerJoin(user, eq(tasks.ownerId, user.id))
+      .where(eq(tasks.id, id));
+    if (!row) throw new DomainError("TASK_NOT_FOUND", 404);
+    const snapshot: AdminTaskSnapshot = {
+      ...(await serializeTaskDetail(db, row.task)),
+      owner: userSummary(row.owner),
+    };
+    return c.json(snapshot);
+  });
+
+  admin.get("/tasks/:id/events", async (c) => {
+    const id = z.uuid().parse(c.req.param("id"));
+    const [task] = await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id));
+    if (!task) throw new DomainError("TASK_NOT_FOUND", 404);
+    const items = await db
+      .select({
+        id: taskEvents.id,
+        kind: taskEvents.kind,
+        message: taskEvents.message,
+        createdAt: taskEvents.createdAt,
+      })
+      .from(taskEvents)
+      .where(eq(taskEvents.taskId, id))
+      .orderBy(asc(taskEvents.createdAt), asc(taskEvents.id))
+      .limit(200);
+    return c.json({ items });
+  });
+
+  admin.post("/tasks/:id/cancel", async (c) => {
+    const id = z.uuid().parse(c.req.param("id"));
+    const [row] = await db
+      .select({
+        ownerId: tasks.ownerId,
+        owner: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        },
+      })
+      .from(tasks)
+      .innerJoin(user, eq(tasks.ownerId, user.id))
+      .where(eq(tasks.id, id));
+    if (!row) throw new DomainError("TASK_NOT_FOUND", 404);
+    const updated = await cancelTask(db, boss, row.ownerId, id);
+    const snapshot: AdminTaskSnapshot = {
+      ...serializeTask(updated),
+      owner: userSummary(row.owner),
+    };
+    return c.json(snapshot);
+  });
+
+  admin.delete("/tasks/:id", async (c) => {
+    const id = z.uuid().parse(c.req.param("id"));
+    const [task] = await db.select({ ownerId: tasks.ownerId }).from(tasks).where(eq(tasks.id, id));
+    if (!task) throw new DomainError("TASK_NOT_FOUND", 404);
+    await deleteTask(db, task.ownerId, id);
+    return c.body(null, 204);
+  });
+
+  admin.get("/assets", async (c) => {
+    const query = adminAssetQuerySchema.parse(c.req.query());
+    const conditions = [];
+    if (query.ownerId) conditions.push(eq(assets.ownerId, query.ownerId));
+    if (query.status) conditions.push(eq(assets.status, query.status));
+    const kindCondition = buildAssetKindCondition(query.kind);
+    if (kindCondition) conditions.push(kindCondition);
+    if (query.q) {
+      const pattern = `%${escapeLike(query.q)}%`;
+      conditions.push(
+        or(ilike(assets.filename, pattern), ilike(user.name, pattern), ilike(user.email, pattern)),
+      );
+    }
+    const where = conditions.length ? and(...conditions) : undefined;
+    const [rows, [totalRow]] = await Promise.all([
+      db
+        .select({
+          asset: assets,
+          owner: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+          },
+        })
+        .from(assets)
+        .innerJoin(user, eq(assets.ownerId, user.id))
+        .where(where)
+        .orderBy(desc(assets.createdAt), desc(assets.id))
+        .limit(query.limit)
+        .offset(query.offset),
+      db
+        .select({ count: count() })
+        .from(assets)
+        .innerJoin(user, eq(assets.ownerId, user.id))
+        .where(where),
+    ]);
+    const items: AdminAssetSnapshot[] = rows.map((row) => ({
+      ...assetDto(row.asset),
+      owner: userSummary(row.owner),
+    }));
+    return c.json({
+      items,
+      total: Number(totalRow?.count ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    });
+  });
+
+  admin.get("/assets/:id/download", async (c) => {
+    const id = z.uuid().parse(c.req.param("id"));
+    const [asset] = await db.select().from(assets).where(eq(assets.id, id));
+    if (asset?.status !== "ready") throw new DomainError("ASSET_NOT_FOUND", 404);
+    return serveAssetDownload(c, storage, asset);
+  });
+
+  admin.delete("/assets/:id", async (c) => {
+    const id = z.uuid().parse(c.req.param("id"));
+    const [asset] = await db
+      .select({ ownerId: assets.ownerId })
+      .from(assets)
+      .where(eq(assets.id, id));
+    if (!asset) throw new DomainError("ASSET_NOT_FOUND", 404);
+    await deleteUserAsset(db, storage, asset.ownerId, id);
+    return c.body(null, 204);
   });
 
   admin.get("/adapters", (c) => c.json({ items: listPublicDescriptors(false) }));

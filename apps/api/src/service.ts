@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import { DomainError, validateFilename } from "@modalplane/core";
 import type { AssetSnapshot, CurrentUserSnapshot, UserRole } from "@modalplane/core/types";
 import type { Database } from "@modalplane/database";
 import { assets, taskAssets, tasks, user } from "@modalplane/database/schema";
 import type { Environment } from "@modalplane/runtime/config";
-import type { LocalStorage } from "@modalplane/storage";
-import { and, count, desc, eq, ilike, inArray, like, or, sql } from "drizzle-orm";
+import { type LocalStorage, parseByteRange } from "@modalplane/storage";
+import { and, count, desc, eq, ilike, inArray, like, or, type SQL, sql } from "drizzle-orm";
+import type { Context } from "hono";
 import { z } from "zod";
 import type { Auth } from "./auth.ts";
 import { serializeTask } from "./tasks.ts";
@@ -41,6 +43,75 @@ export function assetDto(asset: typeof assets.$inferSelect): AssetSnapshot {
 
 export function escapeLike(raw: string): string {
   return raw.replace(/[%_\\]/g, "\\$&");
+}
+
+export function isSafelyInlineMime(mimeType: string | null): boolean {
+  if (!mimeType) return false;
+  if (mimeType === "application/pdf") return true;
+  if (mimeType.startsWith("audio/") || mimeType.startsWith("video/")) return true;
+  return ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"].includes(mimeType);
+}
+
+export function buildAssetKindCondition(
+  kind: z.infer<typeof assetQuerySchema>["kind"],
+): SQL | undefined {
+  if (kind === "image") return like(assets.mimeType, "image/%");
+  if (kind === "audio") return like(assets.mimeType, "audio/%");
+  if (kind === "video") return like(assets.mimeType, "video/%");
+  if (kind === "text") {
+    return or(like(assets.mimeType, "text/%"), eq(assets.mimeType, "application/json"));
+  }
+  if (kind === "document") {
+    return inArray(assets.mimeType, [
+      "application/pdf",
+      "text/markdown",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ]);
+  }
+  return undefined;
+}
+
+export async function serveAssetDownload(
+  c: Context,
+  storage: LocalStorage,
+  asset: Pick<typeof assets.$inferSelect, "storageKey" | "mimeType" | "filename">,
+) {
+  const info = await storage.stat(asset.storageKey).catch(() => {
+    throw new DomainError("ASSET_FILE_MISSING", 410);
+  });
+  const forceDownload = c.req.query("download") === "1";
+  const disposition =
+    !forceDownload && isSafelyInlineMime(asset.mimeType) ? "inline" : "attachment";
+  c.header("Content-Type", asset.mimeType ?? "application/octet-stream");
+  c.header(
+    "Content-Disposition",
+    `${disposition}; filename*=UTF-8''${encodeURIComponent(asset.filename)}`,
+  );
+  c.header("Accept-Ranges", "bytes");
+  c.header("Cache-Control", "private, no-store");
+
+  const range = parseByteRange(c.req.header("Range"), info.size);
+  if (range === "invalid") {
+    c.header("Content-Range", `bytes */${info.size}`);
+    return c.body(null, 416);
+  }
+  if (range) {
+    c.header("Content-Range", `bytes ${range.start}-${range.end}/${info.size}`);
+    c.header("Content-Length", String(range.end - range.start + 1));
+    return new Response(
+      Readable.toWeb(
+        storage.read(asset.storageKey, { start: range.start, end: range.end }),
+      ) as ReadableStream,
+      { status: 206, headers: c.res.headers },
+    );
+  }
+
+  c.header("Content-Length", String(info.size));
+  return new Response(Readable.toWeb(storage.read(asset.storageKey)) as ReadableStream, {
+    headers: c.res.headers,
+  });
 }
 
 /** Validates an `Authorization: Bearer <key>` header against Better Auth API keys. */
@@ -152,22 +223,8 @@ export async function queryUserAssets(
 ) {
   const conditions = [eq(assets.ownerId, ownerId)];
   if (query.q) conditions.push(ilike(assets.filename, `%${escapeLike(query.q)}%`));
-  if (query.kind === "image") conditions.push(like(assets.mimeType, "image/%"));
-  else if (query.kind === "audio") conditions.push(like(assets.mimeType, "audio/%"));
-  else if (query.kind === "video") conditions.push(like(assets.mimeType, "video/%"));
-  else if (query.kind === "text")
-    conditions.push(or(like(assets.mimeType, "text/%"), eq(assets.mimeType, "application/json"))!);
-  else if (query.kind === "document") {
-    conditions.push(
-      inArray(assets.mimeType, [
-        "application/pdf",
-        "text/markdown",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      ]),
-    );
-  }
+  const kindCondition = buildAssetKindCondition(query.kind);
+  if (kindCondition) conditions.push(kindCondition);
   const where = and(...conditions);
   const [items, [totalRow]] = await Promise.all([
     db
