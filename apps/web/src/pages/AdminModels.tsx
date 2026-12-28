@@ -1,11 +1,25 @@
 import type {
+  DiscoveredDeploymentCandidate,
   ManagedDeploymentSnapshot,
   ModelConnectionSnapshot,
+  OAuthImportSessionSnapshot,
   PublicAdapterDescriptor,
 } from "@modalplane/core/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Pencil, Plug, Plus, ShieldAlert, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import {
+  Activity,
+  ExternalLink,
+  Link2,
+  Pencil,
+  Plug,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  Unlink,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ConfirmModal,
   Empty,
@@ -57,6 +71,32 @@ type DeploymentFormState = {
   inputsConfig: Record<string, { maxBytes?: number; maxChars?: number; maxItems?: number }>;
 };
 
+type CandidateDraft = DiscoveredDeploymentCandidate & {
+  selected: boolean;
+  idDraft: string;
+  nameDraft: string;
+};
+
+type WizardStage = "connect" | "groups" | "models";
+
+const PROTOCOL_BADGE_LABELS: Record<"openai" | "anthropic" | "gemini", string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+};
+
+// Guards OAuth code exchange against React StrictMode double-invocation so codes are never replayed.
+const consumedOAuthCodes = new Set<string>();
+
+function toCandidateDrafts(items: DiscoveredDeploymentCandidate[]): CandidateDraft[] {
+  return items.map((item) => ({
+    ...item,
+    selected: item.recommended,
+    idDraft: item.suggestedId,
+    nameDraft: item.suggestedName,
+  }));
+}
+
 export function AdminModels() {
   const user = useUser();
   const client = useQueryClient();
@@ -67,6 +107,21 @@ export function AdminModels() {
   const [formError, setFormError] = useState<unknown>();
   const [deleteConn, setDeleteConn] = useState<ModelConnectionSnapshot | null>(null);
   const [deleteDep, setDeleteDep] = useState<ManagedDeploymentSnapshot | null>(null);
+
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardStage, setWizardStage] = useState<WizardStage>("connect");
+  const [wizardError, setWizardError] = useState<unknown>();
+  const [oauthForm, setOauthForm] = useState({
+    gatewayUrl: "https://model.rhdata.cn",
+    inferenceUrl: "",
+    locality: "local" as "local" | "external",
+  });
+  const [oauthSession, setOauthSession] = useState<OAuthImportSessionSnapshot | null>(null);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
+  const [provisioning, setProvisioning] = useState(false);
+  const [candidateItems, setCandidateItems] = useState<CandidateDraft[]>([]);
+  const [candidateFilter, setCandidateFilter] = useState("");
+  const [syncSourceLabel, setSyncSourceLabel] = useState("");
 
   const adaptersQuery = useQuery({
     queryKey: ["admin", "adapters"],
@@ -180,6 +235,219 @@ export function AdminModels() {
     onError: (err) => toast.error("删除失败", message(err)),
   });
 
+  const startOAuth = useMutation({
+    mutationFn: () =>
+      jsonRequest<{ authorizeUrl: string }>("/api/v1/admin/oauth-import/start", {
+        gatewayUrl: oauthForm.gatewayUrl.trim(),
+        locality: oauthForm.locality,
+        ...(oauthForm.locality === "local" && oauthForm.inferenceUrl.trim()
+          ? { inferenceUrl: oauthForm.inferenceUrl.trim() }
+          : {}),
+      }),
+    onSuccess: (res) => {
+      window.location.assign(res.authorizeUrl);
+    },
+    onError: (err) => setWizardError(err),
+  });
+
+  const exchangeOAuth = useMutation({
+    mutationFn: (payload: { code: string; state: string }) =>
+      jsonRequest<OAuthImportSessionSnapshot>("/api/v1/admin/oauth-import/exchange", payload),
+    onSuccess: (session) => {
+      setWizardError(undefined);
+      setOauthSession(session);
+      setSelectedGroupIds((session.groups ?? []).map((g) => g.id));
+      setWizardStage("groups");
+      setWizardOpen(true);
+      toast.success("平台授权成功", `已读取 ${session.groups?.length ?? 0} 个可用分组`);
+    },
+    onError: (err) => {
+      setWizardError(err);
+      setWizardStage("connect");
+      setWizardOpen(true);
+      toast.error("授权失败", message(err));
+    },
+  });
+
+  const checkOAuthSession = useMutation({
+    mutationFn: () => request<OAuthImportSessionSnapshot>("/api/v1/admin/oauth-import/session"),
+    onSuccess: (session) => {
+      if (session.connected) {
+        setOauthSession(session);
+        setSelectedGroupIds((session.groups ?? []).map((g) => g.id));
+        setWizardStage("groups");
+      } else {
+        setOauthSession(null);
+        setWizardStage("connect");
+      }
+    },
+    onError: () => {
+      setOauthSession(null);
+      setWizardStage("connect");
+    },
+  });
+
+  const disconnectOAuth = useMutation({
+    mutationFn: () =>
+      jsonRequest<{ disconnected: boolean }>("/api/v1/admin/oauth-import/disconnect", {}),
+    onSuccess: () => {
+      setOauthSession(null);
+      setSelectedGroupIds([]);
+      setWizardError(undefined);
+      setWizardStage("connect");
+      toast.success("已断开平台授权");
+    },
+    onError: (err) => setWizardError(err),
+  });
+
+  const discoverConn = useMutation({
+    mutationFn: (id: string) =>
+      jsonRequest<{
+        connection: ModelConnectionSnapshot;
+        models: DiscoveredDeploymentCandidate[];
+      }>(`/api/v1/admin/connections/${encodeURIComponent(id)}/discover`, {}),
+    onSuccess: (res) => {
+      setWizardError(undefined);
+      setSyncSourceLabel(res.connection.name);
+      setCandidateFilter("");
+      setCandidateItems(toCandidateDrafts(res.models));
+      setWizardStage("models");
+      setWizardOpen(true);
+      if (!res.models.length) {
+        toast.info("未发现可导入的模型", "请确认上游 /models 接口返回了模型列表。");
+      }
+    },
+    onError: (err) => toast.error("同步模型失败", message(err)),
+  });
+
+  const batchImport = useMutation({
+    mutationFn: (items: CandidateDraft[]) =>
+      jsonRequest<{ items: ManagedDeploymentSnapshot[] }>("/api/v1/admin/deployments/batch", {
+        items: items.map((item) => ({
+          id: item.idDraft.trim(),
+          name: item.nameDraft.trim(),
+          adapter: item.adapter,
+          operation: item.operation,
+          model: item.model,
+          revision: "default",
+          connectionId: item.connectionId,
+          inputsConfig: {},
+          enabled: true,
+        })),
+      }),
+    onSuccess: async (res) => {
+      setWizardOpen(false);
+      setWizardError(undefined);
+      setCandidateItems([]);
+      toast.success("批量导入完成", `已写入 ${res.items.length} 个模型部署并即时生效`);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["admin", "connections"] }),
+        client.invalidateQueries({ queryKey: ["admin", "deployments"] }),
+        client.invalidateQueries({ queryKey: ["models"] }),
+      ]);
+    },
+    onError: (err) => setWizardError(err),
+  });
+
+  useEffect(() => {
+    if (user.role !== "admin") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    const oauthErr = params.get("error");
+    if (!oauthErr && !(code && state)) return;
+
+    const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanUrl);
+
+    if (oauthErr) {
+      const desc = params.get("error_description") ?? oauthErr;
+      setWizardError(new Error(`平台拒绝或取消了授权：${desc}`));
+      setWizardStage("connect");
+      setWizardOpen(true);
+      return;
+    }
+    if (code && state) {
+      const dedupeKey = `${state}:${code}`;
+      if (consumedOAuthCodes.has(dedupeKey)) return;
+      consumedOAuthCodes.add(dedupeKey);
+      setWizardError(undefined);
+      setWizardStage("connect");
+      setWizardOpen(true);
+      exchangeOAuth.mutate({ code, state });
+    }
+  }, [exchangeOAuth.mutate, user.role]);
+
+  const handleProvisionGroups = async () => {
+    if (!selectedGroupIds.length) return;
+    setWizardError(undefined);
+    setProvisioning(true);
+    try {
+      const allModels: DiscoveredDeploymentCandidate[] = [];
+      const provisionedLabels: string[] = [];
+      const groupsById = new Map((oauthSession?.groups ?? []).map((g) => [g.id, g]));
+      for (const groupId of selectedGroupIds) {
+        const res = await jsonRequest<{
+          connections: ModelConnectionSnapshot[];
+          models: DiscoveredDeploymentCandidate[];
+        }>("/api/v1/admin/oauth-import/provision-group", { groupId });
+        const grp = groupsById.get(groupId);
+        if (grp) provisionedLabels.push(grp.name);
+        allModels.push(...res.models);
+      }
+      await client.invalidateQueries({ queryKey: ["admin", "connections"] });
+      setSyncSourceLabel(provisionedLabels.join("、"));
+      setCandidateFilter("");
+      setCandidateItems(toCandidateDrafts(allModels));
+      setWizardStage("models");
+      toast.success("已签发加密连接", `已拉取 ${allModels.length} 项候选能力，请确认后批量导入`);
+    } catch (err) {
+      setWizardError(err);
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const openOAuthWizard = () => {
+    setWizardError(undefined);
+    setWizardOpen(true);
+    if (oauthSession?.connected) {
+      setWizardStage("groups");
+      return;
+    }
+    setWizardStage("connect");
+    checkOAuthSession.mutate();
+  };
+
+  const filteredCandidates = useMemo(() => {
+    const q = candidateFilter.trim().toLowerCase();
+    if (!q) return candidateItems;
+    return candidateItems.filter(
+      (item) =>
+        item.model.toLowerCase().includes(q) ||
+        item.displayName.toLowerCase().includes(q) ||
+        item.nameDraft.toLowerCase().includes(q) ||
+        item.adapter.toLowerCase().includes(q) ||
+        operationLabel(item.operation).toLowerCase().includes(q),
+    );
+  }, [candidateFilter, candidateItems]);
+
+  const groupedCandidates = useMemo(() => {
+    const map = new Map<string, CandidateDraft[]>();
+    for (const item of filteredCandidates) {
+      const key = `${item.connectionId}::${item.model}`;
+      const list = map.get(key);
+      if (list) list.push(item);
+      else map.set(key, [item]);
+    }
+    return [...map.entries()];
+  }, [filteredCandidates]);
+
+  const selectedCandidates = useMemo(
+    () => candidateItems.filter((item) => item.selected),
+    [candidateItems],
+  );
+
   if (user.role !== "admin") {
     return (
       <Card>
@@ -208,8 +476,13 @@ export function AdminModels() {
       <PageHeading
         eyebrow="ADMIN CONSOLE"
         title="模型连接与部署管理"
-        detail="在线配置 OpenAI 兼容服务与 MinerU 服务连接，按适配器声明注册多模态模型部署，保存后立即生效。"
-      />
+        detail="在线配置 OpenAI 兼容、Anthropic、Gemini 与 MinerU 服务连接，支持通过平台 OAuth 授权一键导入模型。"
+      >
+        <Button type="button" size="sm" onClick={openOAuthWizard}>
+          <Link2 className="size-3.5" />
+          通过平台授权接入
+        </Button>
+      </PageHeading>
 
       {(adaptersQuery.error || connectionsQuery.error || deploymentsQuery.error) && (
         <ErrorNotice
@@ -363,26 +636,32 @@ export function AdminModels() {
             <p className="text-xs text-muted-foreground">
               API 密钥使用服务端 AES-256-GCM 加密保存，保存后不再向前端回显原文。
             </p>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setFormError(undefined);
-                setConnForm({
-                  isNew: true,
-                  id: "",
-                  name: "",
-                  baseUrl: "",
-                  locality: "local",
-                  enabled: true,
-                  apiKey: "",
-                  clearApiKey: false,
-                });
-              }}
-            >
-              <Plus className="size-3.5" />
-              新增连接
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={openOAuthWizard}>
+                <Link2 className="size-3.5" />
+                通过平台授权接入
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setFormError(undefined);
+                  setConnForm({
+                    isNew: true,
+                    id: "",
+                    name: "",
+                    baseUrl: "",
+                    locality: "local",
+                    enabled: true,
+                    apiKey: "",
+                    clearApiKey: false,
+                  });
+                }}
+              >
+                <Plus className="size-3.5" />
+                新增连接
+              </Button>
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -409,6 +688,16 @@ export function AdminModels() {
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={discoverConn.isPending}
+                      onClick={() => discoverConn.mutate(conn.id)}
+                    >
+                      <RefreshCw className="size-3.5" />
+                      同步模型
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -819,6 +1108,456 @@ export function AdminModels() {
               </Button>
             </div>
           </form>
+        )}
+      </MorphingModal>
+
+      <MorphingModal
+        viewId={wizardOpen ? "oauth-wizard" : null}
+        onClose={() =>
+          !startOAuth.isPending &&
+          !exchangeOAuth.isPending &&
+          !provisioning &&
+          !batchImport.isPending
+            ? setWizardOpen(false)
+            : undefined
+        }
+        placement="center"
+        ariaLabel="平台授权与模型导入"
+        className={wizardStage === "models" ? "max-w-3xl" : "max-w-xl"}
+      >
+        {wizardOpen && (
+          <div data-view="oauth-wizard" className="flex max-h-[86dvh] flex-col p-6">
+            <div className="flex items-start justify-between gap-3 pb-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">
+                  {wizardStage === "connect"
+                    ? "通过平台授权接入"
+                    : wizardStage === "groups"
+                      ? "选择平台分组并签发连接"
+                      : `批量导入模型部署${syncSourceLabel ? ` · ${syncSourceLabel}` : ""}`}
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {wizardStage === "connect"
+                    ? "通过 OAuth 2.1（PKCE）登录上游模型网关，自动创建加密连接并发现全部模型能力。"
+                    : wizardStage === "groups"
+                      ? `已授权 ${oauthSession?.gatewayOrigin ?? ""}，勾选需要接入全平台的分组。`
+                      : "按需勾选模型能力，可编辑展示名称与部署 ID，导入后工作台立即生效。"}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="关闭弹窗"
+                disabled={
+                  startOAuth.isPending ||
+                  exchangeOAuth.isPending ||
+                  provisioning ||
+                  batchImport.isPending
+                }
+                onClick={() => setWizardOpen(false)}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+              {wizardStage === "connect" && (
+                <form
+                  className="space-y-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setWizardError(undefined);
+                    startOAuth.mutate();
+                  }}
+                >
+                  {exchangeOAuth.isPending || checkOAuthSession.isPending ? (
+                    <Loading
+                      label={
+                        exchangeOAuth.isPending
+                          ? "正在交换授权令牌并读取分组…"
+                          : "正在检查现有授权会话…"
+                      }
+                    />
+                  ) : (
+                    <>
+                      <Input
+                        label="平台地址（Gateway Origin）"
+                        type="url"
+                        required
+                        value={oauthForm.gatewayUrl}
+                        placeholder="https://model.rhdata.cn"
+                        onChange={(v) => setOauthForm({ ...oauthForm, gatewayUrl: v })}
+                      />
+                      <div className="flex flex-col gap-1.5">
+                        <span className="block text-xs font-medium text-foreground">
+                          服务位置（外部云端强制 HTTPS）
+                        </span>
+                        <AnimatedSelect
+                          value={oauthForm.locality}
+                          onValueChange={(v) =>
+                            setOauthForm({
+                              ...oauthForm,
+                              locality: v as "local" | "external",
+                            })
+                          }
+                          className="block w-full"
+                        >
+                          <AnimatedSelectTrigger className="w-full">
+                            <AnimatedSelectValue />
+                          </AnimatedSelectTrigger>
+                          <AnimatedSelectContent>
+                            <AnimatedSelectItem
+                              value="local"
+                              label="本地 / 内网部署（支持内网地址覆盖）"
+                            />
+                            <AnimatedSelectItem
+                              value="external"
+                              label="外部云端服务（强制 HTTPS）"
+                            />
+                          </AnimatedSelectContent>
+                        </AnimatedSelect>
+                      </div>
+                      {oauthForm.locality === "local" && (
+                        <Input
+                          label="服务端内网推理地址覆盖（可选）"
+                          type="url"
+                          value={oauthForm.inferenceUrl}
+                          placeholder="留空默认使用平台地址，例如 http://host.docker.internal:8080"
+                          onChange={(v) => setOauthForm({ ...oauthForm, inferenceUrl: v })}
+                        />
+                      )}
+                      <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs leading-5 text-muted-foreground">
+                        跳转至平台授权页后，保持「个人范围」即可，并请务必勾选
+                        <strong className="mx-1 text-foreground">「读写」</strong>
+                        权限，以便 ModalPlane 自动签发分组专用 API 密钥（密钥仅在服务端 AES-256-GCM
+                        加密存储，不回传浏览器）。
+                      </div>
+                      {!!wizardError && <ErrorNotice error={wizardError} />}
+                      <div className="flex justify-end gap-2 pt-1">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setWizardOpen(false)}
+                        >
+                          取消
+                        </Button>
+                        <Button type="submit" size="sm" disabled={startOAuth.isPending}>
+                          <ExternalLink className="size-3.5" />
+                          {startOAuth.isPending ? "正在发起授权…" : "前往平台授权"}
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              )}
+
+              {wizardStage === "groups" && (
+                <div className="space-y-4">
+                  {oauthSession?.canCreateApiKey === false && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-300">
+                      <span className="flex items-center gap-1.5">
+                        <ShieldAlert className="size-4 shrink-0" />
+                        当前授权为只读权限，无法自动创建 API 密钥，请重新授权并勾选「读写」。
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setWizardError(undefined);
+                          setWizardStage("connect");
+                        }}
+                      >
+                        重新授权
+                      </Button>
+                    </div>
+                  )}
+
+                  {!oauthSession?.groups?.length ? (
+                    <Empty
+                      title="暂无可用分组"
+                      detail="上游平台未返回当前账户可访问的分组，请检查平台账户权限或重新授权。"
+                    />
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {(oauthSession?.groups ?? []).map((group) => {
+                        const checked = selectedGroupIds.includes(group.id);
+                        return (
+                          <div
+                            key={group.id}
+                            className={`rounded-xl border p-3 transition-colors ${
+                              checked
+                                ? "border-primary bg-primary/5"
+                                : "border-border bg-card hover:bg-muted/30"
+                            }`}
+                          >
+                            <div className="flex items-start gap-2.5">
+                              <Checkbox
+                                checked={checked}
+                                disabled={provisioning}
+                                onCheckedChange={(next) =>
+                                  setSelectedGroupIds((prev) =>
+                                    next
+                                      ? [...new Set([...prev, group.id])]
+                                      : prev.filter((id) => id !== group.id),
+                                  )
+                                }
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-medium text-foreground">
+                                  {group.name}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono uppercase">
+                                    {group.platform}
+                                  </span>
+                                  <span>ID: {group.id}</span>
+                                  {group.rateMultiplier !== undefined && (
+                                    <span>· {group.rateMultiplier}x</span>
+                                  )}
+                                  {group.status !== "active" && (
+                                    <span className="text-amber-500">· {group.status}</span>
+                                  )}
+                                </div>
+                                {group.description && (
+                                  <p className="mt-1 line-clamp-2 text-[10px] text-muted-foreground">
+                                    {group.description}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {!!wizardError && <ErrorNotice error={wizardError} />}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={disconnectOAuth.isPending || provisioning}
+                      onClick={() => disconnectOAuth.mutate()}
+                    >
+                      <Unlink className="size-3.5" />
+                      断开平台授权
+                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={provisioning}
+                        onClick={() => setWizardOpen(false)}
+                      >
+                        取消
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={
+                          provisioning ||
+                          !selectedGroupIds.length ||
+                          oauthSession?.canCreateApiKey === false
+                        }
+                        onClick={() => void handleProvisionGroups()}
+                      >
+                        {provisioning
+                          ? "签发连接并拉取中…"
+                          : `签发加密连接并拉取模型（${selectedGroupIds.length}）`}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {wizardStage === "models" && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-48 flex-1">
+                      <Input
+                        value={candidateFilter}
+                        placeholder="搜索模型名、能力或适配器…"
+                        onChange={(v) => setCandidateFilter(v)}
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setCandidateItems((prev) =>
+                            prev.map((item) => ({ ...item, selected: item.recommended })),
+                          )
+                        }
+                      >
+                        全选推荐项
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setCandidateItems((prev) =>
+                            prev.map((item) => ({ ...item, selected: false })),
+                          )
+                        }
+                      >
+                        清空选择
+                      </Button>
+                    </div>
+                  </div>
+
+                  {!groupedCandidates.length ? (
+                    <Empty
+                      title="没有匹配的模型能力"
+                      detail="可以清空搜索条件，或检查上游连接返回的模型列表。"
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {groupedCandidates.map(([groupKey, items]) => (
+                        <div
+                          key={groupKey}
+                          className="overflow-hidden rounded-xl border border-border bg-card"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2">
+                            <div className="min-w-0">
+                              <span className="text-xs font-medium text-foreground">
+                                {items[0].displayName}
+                              </span>
+                              <code className="ml-2 text-[10px] text-muted-foreground">
+                                {items[0].model}
+                              </code>
+                            </div>
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                              {PROTOCOL_BADGE_LABELS[items[0].protocol]}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-border">
+                            {items.map((item) => {
+                              const itemKey = `${item.connectionId}::${item.model}::${item.adapter}`;
+                              const updateItem = (patch: Partial<CandidateDraft>) =>
+                                setCandidateItems((prev) =>
+                                  prev.map((row) =>
+                                    row.connectionId === item.connectionId &&
+                                    row.model === item.model &&
+                                    row.adapter === item.adapter
+                                      ? { ...row, ...patch }
+                                      : row,
+                                  ),
+                                );
+                              return (
+                                <div key={itemKey} className="space-y-2 px-3 py-2.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <Checkbox
+                                        checked={item.selected}
+                                        disabled={batchImport.isPending}
+                                        label={`${operationLabel(item.operation)}`}
+                                        onCheckedChange={(checked) =>
+                                          updateItem({ selected: checked })
+                                        }
+                                      />
+                                      <code className="text-[10px] text-muted-foreground">
+                                        {item.adapter}
+                                      </code>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 text-[10px]">
+                                      {item.recommended && (
+                                        <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-600 dark:text-emerald-400">
+                                          推荐
+                                        </span>
+                                      )}
+                                      {item.existingDeploymentId && (
+                                        <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-600 dark:text-amber-400">
+                                          已存在将更新
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {item.selected && (
+                                    <div className="grid gap-2 pl-6 sm:grid-cols-2">
+                                      <Input
+                                        value={item.nameDraft}
+                                        placeholder="展示名称"
+                                        disabled={batchImport.isPending}
+                                        onChange={(v) => updateItem({ nameDraft: v })}
+                                      />
+                                      <Input
+                                        value={item.idDraft}
+                                        placeholder="部署 ID"
+                                        disabled={
+                                          batchImport.isPending ||
+                                          Boolean(item.existingDeploymentId)
+                                        }
+                                        onChange={(v) => updateItem({ idDraft: v })}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {!!wizardError && <ErrorNotice error={wizardError} />}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <span className="text-xs text-muted-foreground">
+                      已选 {selectedCandidates.length} / {candidateItems.length} 项能力
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {oauthSession?.connected && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={batchImport.isPending}
+                          onClick={() => {
+                            setWizardError(undefined);
+                            setWizardStage("groups");
+                          }}
+                        >
+                          返回分组
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={batchImport.isPending}
+                        onClick={() => setWizardOpen(false)}
+                      >
+                        关闭
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!selectedCandidates.length || batchImport.isPending}
+                        onClick={() => {
+                          setWizardError(undefined);
+                          batchImport.mutate(selectedCandidates);
+                        }}
+                      >
+                        {batchImport.isPending
+                          ? "正在导入…"
+                          : `批量导入（${selectedCandidates.length} 项）`}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </MorphingModal>
 

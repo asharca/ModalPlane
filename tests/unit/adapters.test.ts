@@ -4,10 +4,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getAdapter } from "@modalplane/adapters";
+import { getAdapter, ProviderError } from "@modalplane/adapters";
 import type { AdapterContext, AdapterOutput, Deployment } from "@modalplane/core/types";
 import { encryptSecret, resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
 import { afterAll, describe, expect, it } from "vitest";
+import { splitCosyvoiceText } from "../../packages/adapters/src/compatible-audio.ts";
 
 const MASTER_SECRET = "unit-test-master-secret-at-least-32-characters";
 
@@ -570,5 +571,466 @@ describe("multimodal adapters", () => {
       expect(step.warnings[0]).toContain("推理思考过程");
     }
     expect(h.emitted[0].bytes.toString("utf8")).toBe("Thinking step 1...");
+  });
+
+  describe("cosyvoice.preset long-text segmentation and PCM stitching", () => {
+    it("keeps short text verbatim in a single segment", () => {
+      expect(splitCosyvoiceText("  你好，欢迎使用 ModalPlane。  ")).toEqual([
+        "你好，欢迎使用 ModalPlane。",
+      ]);
+      expect(splitCosyvoiceText("   \r\n  ")).toEqual([]);
+    });
+
+    it("splits long Chinese text on sentence boundaries, keeps quotes attached, and packs short sentences", () => {
+      const s1 = "今天天气真好，我们去公园散步吧！";
+      const s2 = "她说：“你好！”";
+      const s3 = "阳光洒在树叶上，微风轻轻吹过湖面，大家的心情都变得非常愉快和放松。";
+      const s4 = "到了下午，我们一起坐在长椅上聊天，还喝了热腾腾的茶水？";
+      const s5 = "傍晚回到家后，大家都觉得这一天过得特别充实而有意义。";
+      const input = `${s1}${s2}${s3}${s4}${s5}`;
+
+      const segments = splitCosyvoiceText(input);
+      expect(segments.length).toBeGreaterThan(1);
+      expect(segments.join("")).toBe(input);
+      expect(segments[0]).toContain("她说：“你好！”");
+      for (const seg of segments) {
+        expect(seg.length).toBeLessThanOrEqual(200);
+        expect(seg.startsWith("”")).toBe(false);
+      }
+    });
+
+    it("splits long single sentences on clause punctuation while preserving numbers and times", () => {
+      const clauses = [
+        "本次会议于 12:30 准时开始，请各位提前准备 1,000 份参考资料；",
+        "第一阶段重点核对预算清单与交付节点：",
+        "第二阶段讨论线上稳定性与监控告警、",
+        "第三阶段确认下季度资源排期与风险预案，",
+        "第四阶段汇总所有跨部门协作事项与负责人名单",
+      ];
+      const input = clauses.join("");
+
+      const segments = splitCosyvoiceText(input);
+      expect(segments.length).toBeGreaterThan(1);
+      expect(segments.join("")).toBe(input);
+      expect(segments.some((s) => s.includes("12:30"))).toBe(true);
+      expect(segments.some((s) => s.includes("1,000"))).toBe(true);
+    });
+
+    it("does not split English decimals, versions, or domains and breaks long runs on words", () => {
+      const prefix = "Version 0.2.0 at mp.rhdata.cn. Next sentence.";
+      const longRun = Array.from({ length: 45 }, (_, i) => `word${i}`).join(" ");
+      const input = `${prefix} ${longRun}`;
+
+      const segments = splitCosyvoiceText(input);
+      expect(segments.length).toBeGreaterThan(1);
+      expect(segments[0].startsWith(prefix)).toBe(true);
+      expect(segments.some((s) => s.includes("0.2.0"))).toBe(true);
+      expect(segments.some((s) => s.includes("mp.rhdata.cn."))).toBe(true);
+      expect(segments.join(" ").replace(/\s+/g, " ")).toBe(input);
+    });
+
+    it("hard-splits unpunctuated Chinese text within budget without breaking tags", () => {
+      const head = "今天我们继续测试一段没有任何标点符号的超长中文播报内容";
+      const mid = "[laughter]";
+      const tail =
+        "为了验证语音合成适配器在极端无标点场景下能够稳定按预算切分并保持标签完整".repeat(3);
+      const input = `${head}${mid}${tail}`;
+
+      const segments = splitCosyvoiceText(input);
+      expect(segments.length).toBeGreaterThan(1);
+      expect(segments.join("")).toBe(input);
+      expect(segments.some((s) => s.includes("[laughter]"))).toBe(true);
+      for (const seg of segments) {
+        expect(seg.length).toBeLessThanOrEqual(200);
+      }
+    });
+
+    it("drops punctuation-only paragraphs in multi-paragraph text and falls back when all punctuation", () => {
+      const longA = "第一段内容需要足够长以确保触发分段处理逻辑，".repeat(3);
+      const longB = "第二段内容同样需要足够长以验证分隔线会被安全跳过。".repeat(3);
+      const segments = splitCosyvoiceText(`${longA}\n---\n${longB}`);
+      expect(segments.length).toBeGreaterThan(1);
+      expect(segments.every((s) => !s.includes("---"))).toBe(true);
+      expect(splitCosyvoiceText("---\n……")).toEqual(["---\n……"]);
+    });
+
+    it("sends sequential requests, aligns odd PCM per segment, and stitches a single WAV", async () => {
+      const received: Array<{ voiceId: string | null; text: string | null }> = [];
+      const pcm1 = Buffer.alloc(17, 0x11); // odd byte length -> truncated to 16
+      const pcm2 = Buffer.alloc(16, 0x22);
+      const srv = await startMockServer((req, body, res) => {
+        if (req.method === "POST" && req.url === "/inference_preset_stream") {
+          const params = new URLSearchParams(body.toString("utf8"));
+          received.push({ voiceId: params.get("voice_id"), text: params.get("tts_text") });
+          res.writeHead(200, {
+            "Content-Type": "application/octet-stream",
+            "x-audio-sample-rate": "24000",
+          });
+          res.end(received.length === 1 ? pcm1 : pcm2);
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      cleanups.push(srv.close);
+
+      const text =
+        "这是第一段较长的中文播报内容，用于验证自动切句功能是否正常工作。这是第二段同样较长的中文播报内容，用来确保语音合成结果在拼接时保持采样率与帧对齐一致。";
+      const expectedSegments = splitCosyvoiceText(text);
+      expect(expectedSegments).toHaveLength(2);
+
+      const h = makeHarness();
+      const step = await getAdapter("cosyvoice.preset").start(
+        makeDeployment("cosyvoice.preset", "audio.synthesize", srv.url),
+        [{ slot: "text", type: "text", text }],
+        { voice: "warm-companion" },
+        h.context,
+      );
+
+      expect(step.state).toBe("completed");
+      expect(received).toEqual(
+        expectedSegments.map((seg) => ({ voiceId: "warm-companion", text: seg })),
+      );
+      const wav = h.emitted[0].bytes;
+      expect(wav.subarray(0, 4).toString("ascii")).toBe("RIFF");
+      expect(wav.subarray(8, 12).toString("ascii")).toBe("WAVE");
+      expect(wav.readUInt32LE(24)).toBe(24000);
+      expect(wav.readUInt32LE(40)).toBe(32);
+      expect(wav.subarray(44, 60).equals(pcm1.subarray(0, 16))).toBe(true);
+      expect(wav.subarray(60, 76).equals(pcm2)).toBe(true);
+    });
+
+    it("rejects sample rate mismatches across segments", async () => {
+      let calls = 0;
+      const srv = await startMockServer((req, _body, res) => {
+        if (req.method === "POST" && req.url === "/inference_preset_stream") {
+          calls += 1;
+          res.writeHead(200, {
+            "Content-Type": "application/octet-stream",
+            "x-audio-sample-rate": calls === 1 ? "24000" : "16000",
+          });
+          res.end(Buffer.alloc(16, 0x33));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      cleanups.push(srv.close);
+
+      const text =
+        "这是第一段较长的中文播报内容，用于验证自动切句功能是否正常工作。这是第二段同样较长的中文播报内容，用来确保语音合成结果在拼接时保持采样率与帧对齐一致。";
+      const h = makeHarness();
+      await expect(
+        getAdapter("cosyvoice.preset").start(
+          makeDeployment("cosyvoice.preset", "audio.synthesize", srv.url),
+          [{ slot: "text", type: "text", text }],
+          { voice: "warm-companion" },
+          h.context,
+        ),
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ProviderError && error.code === "INVALID_PROVIDER_OUTPUT",
+      );
+      expect(h.emitted).toHaveLength(0);
+    });
+
+    it("stops before issuing subsequent segment requests when aborted", async () => {
+      let calls = 0;
+      const controller = new AbortController();
+      const srv = await startMockServer((req, _body, res) => {
+        if (req.method === "POST" && req.url === "/inference_preset_stream") {
+          calls += 1;
+          res.writeHead(200, {
+            "Content-Type": "application/octet-stream",
+            "x-audio-sample-rate": "24000",
+          });
+          res.end(Buffer.alloc(16, 0x44));
+          controller.abort();
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      cleanups.push(srv.close);
+
+      const text =
+        "这是第一段较长的中文播报内容，用于验证自动切句功能是否正常工作。这是第二段同样较长的中文播报内容，用来确保语音合成结果在拼接时保持采样率与帧对齐一致。";
+      const h = makeHarness();
+      h.context.signal = controller.signal;
+      await expect(
+        getAdapter("cosyvoice.preset").start(
+          makeDeployment("cosyvoice.preset", "audio.synthesize", srv.url),
+          [{ slot: "text", type: "text", text }],
+          { voice: "warm-companion" },
+          h.context,
+        ),
+      ).rejects.toThrow();
+      expect(calls).toBe(1);
+    });
+  });
+
+  describe("anthropic and gemini native adapters", () => {
+    it("runs anthropic.messages and anthropic.vision with x-api-key and thinking fallback", async () => {
+      const captured: Array<{
+        url: string | undefined;
+        apiKey: string | string[] | undefined;
+        version: string | string[] | undefined;
+        body: Record<string, unknown>;
+      }> = [];
+      let callCount = 0;
+
+      const srv = await startMockServer((req, body, res) => {
+        callCount += 1;
+        captured.push({
+          url: req.url,
+          apiKey: req.headers["x-api-key"],
+          version: req.headers["anthropic-version"],
+          body: JSON.parse(body.toString("utf8")) as Record<string, unknown>,
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (callCount === 1) {
+          res.end(JSON.stringify({ content: [{ type: "text", text: "你好，Claude！" }] }));
+        } else if (callCount === 2) {
+          res.end(JSON.stringify({ content: [{ type: "thinking", thinking: "正在推理…" }] }));
+        } else {
+          res.end(JSON.stringify({ content: [{ type: "text", text: "这是一张1x1像素图。" }] }));
+        }
+      });
+      cleanups.push(srv.close);
+
+      const h1 = makeHarness();
+      const s1 = await getAdapter("anthropic.messages").start(
+        makeDeployment("anthropic.messages", "text.generate", `${srv.url}/v1`),
+        [
+          { slot: "text", type: "text", text: "你好" },
+          { slot: "system", type: "text", text: "你是一个助手" },
+        ],
+        { maxTokens: 512, temperature: 0.4 },
+        h1.context,
+      );
+      expect(s1).toEqual({ state: "completed", warnings: [] });
+      expect(h1.emitted[0].bytes.toString("utf8")).toBe("你好，Claude！");
+      expect(captured[0]).toMatchObject({
+        url: "/v1/messages",
+        apiKey: "mock-secret-key",
+        version: "2023-06-01",
+      });
+      expect(captured[0].body.system).toBe("你是一个助手");
+
+      const h2 = makeHarness();
+      const s2 = await getAdapter("anthropic.messages").start(
+        makeDeployment("anthropic.messages", "text.generate", `${srv.url}/v1`),
+        [{ slot: "text", type: "text", text: "深度思考" }],
+        { maxTokens: 128 },
+        h2.context,
+      );
+      expect(s2.state).toBe("completed");
+      if (s2.state === "completed") expect(s2.warnings[0]).toContain("推理思考过程");
+      expect(h2.emitted[0].bytes.toString("utf8")).toBe("正在推理…");
+
+      const h3 = makeHarness();
+      const s3 = await getAdapter("anthropic.vision").start(
+        makeDeployment("anthropic.vision", "image.describe", `${srv.url}/v1`),
+        [
+          {
+            slot: "image",
+            type: "asset",
+            assetId: randomUUID(),
+            filename: "dot.png",
+            mimeType: "image/png",
+            byteSize: TINY_PNG.byteLength,
+            open: async function* () {
+              yield TINY_PNG;
+            },
+          },
+          { slot: "prompt", type: "text", text: "描述图片" },
+        ],
+        {},
+        h3.context,
+      );
+      expect(s3.state).toBe("completed");
+      const messages = captured[2].body.messages as Array<{ content: Array<{ type: string }> }>;
+      expect(messages[0].content[0].type).toBe("image");
+      expect(h3.emitted[0].bytes.toString("utf8")).toBe("这是一张1x1像素图。");
+    });
+
+    it("runs gemini generate/vision/audio/video/image-generate with x-goog-api-key", async () => {
+      const captured: Array<{
+        url: string | undefined;
+        googKey: string | string[] | undefined;
+        body: Record<string, unknown>;
+      }> = [];
+      let callCount = 0;
+
+      const srv = await startMockServer((req, body, res) => {
+        callCount += 1;
+        captured.push({
+          url: req.url,
+          googKey: req.headers["x-goog-api-key"],
+          body: JSON.parse(body.toString("utf8")) as Record<string, unknown>,
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (callCount === 1) {
+          res.end(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: "Gemini 回复" }] } }],
+            }),
+          );
+        } else if (callCount === 2) {
+          res.end(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: "思考片段", thought: true }] } }],
+            }),
+          );
+        } else if (callCount === 5) {
+          res.end(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: "image/png",
+                          data: TINY_PNG.toString("base64"),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          );
+        } else if (callCount === 6) {
+          res.end(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inline_data: {
+                          mime_type: "image/png",
+                          data: Buffer.from("not-an-image").toString("base64"),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          );
+        } else {
+          res.end(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: `ok-${callCount}` }] } }],
+            }),
+          );
+        }
+      });
+      cleanups.push(srv.close);
+
+      const genDep: Deployment = {
+        ...makeDeployment("gemini.generate", "text.generate", `${srv.url}/v1beta`),
+        model: "models/gemini-2.5-pro",
+      };
+      const h1 = makeHarness();
+      const s1 = await getAdapter("gemini.generate").start(
+        genDep,
+        [
+          { slot: "text", type: "text", text: "你好" },
+          { slot: "system", type: "text", text: "保持简洁" },
+        ],
+        { temperature: 0.3, maxTokens: 256 },
+        h1.context,
+      );
+      expect(s1).toEqual({ state: "completed", warnings: [] });
+      expect(captured[0].url).toBe("/v1beta/models/gemini-2.5-pro:generateContent");
+      expect(captured[0].googKey).toBe("mock-secret-key");
+      expect(h1.emitted[0].bytes.toString("utf8")).toBe("Gemini 回复");
+
+      const h2 = makeHarness();
+      const s2 = await getAdapter("gemini.generate").start(
+        genDep,
+        [{ slot: "text", type: "text", text: "思考" }],
+        {},
+        h2.context,
+      );
+      expect(s2.state).toBe("completed");
+      if (s2.state === "completed") expect(s2.warnings[0]).toContain("推理思考过程");
+      expect(h2.emitted[0].bytes.toString("utf8")).toBe("思考片段");
+
+      const hAudio = makeHarness();
+      await getAdapter("gemini.audio").start(
+        makeDeployment("gemini.audio", "audio.describe", `${srv.url}/v1beta`),
+        [
+          {
+            slot: "audio",
+            type: "asset",
+            assetId: randomUUID(),
+            filename: "clip.wav",
+            mimeType: "audio/x-wav",
+            byteSize: TINY_WAV.byteLength,
+            open: async function* () {
+              yield TINY_WAV;
+            },
+          },
+        ],
+        {},
+        hAudio.context,
+      );
+      const audioContents = captured[2].body.contents as Array<{
+        parts: Array<{ inlineData?: { mimeType: string } }>;
+      }>;
+      expect(audioContents[0].parts[0].inlineData?.mimeType).toBe("audio/wav");
+
+      const hVideo = makeHarness();
+      await getAdapter("gemini.video").start(
+        makeDeployment("gemini.video", "video.describe", `${srv.url}/v1beta`),
+        [
+          {
+            slot: "video",
+            type: "asset",
+            assetId: randomUUID(),
+            filename: "clip.mp4",
+            mimeType: "video/mp4",
+            byteSize: TINY_MP4.byteLength,
+            open: async function* () {
+              yield TINY_MP4;
+            },
+          },
+        ],
+        {},
+        hVideo.context,
+      );
+      const videoContents = captured[3].body.contents as Array<{
+        parts: Array<{ inlineData?: { mimeType: string } }>;
+      }>;
+      expect(videoContents[0].parts[0].inlineData?.mimeType).toBe("video/mp4");
+
+      const hImg = makeHarness();
+      const sImg = await getAdapter("gemini.image-generate").start(
+        makeDeployment("gemini.image-generate", "image.generate", `${srv.url}/v1beta`),
+        [{ slot: "prompt", type: "text", text: "画一只猫" }],
+        { aspectRatio: "16:9" },
+        hImg.context,
+      );
+      expect(sImg).toEqual({ state: "completed", warnings: [] });
+      expect(hImg.emitted[0].output.mimeType).toBe("image/png");
+      expect(hImg.emitted[0].bytes.equals(TINY_PNG)).toBe(true);
+
+      const hBadImg = makeHarness();
+      await expect(
+        getAdapter("gemini.image-generate").start(
+          makeDeployment("gemini.image-generate", "image.generate", `${srv.url}/v1beta`),
+          [{ slot: "prompt", type: "text", text: "坏图" }],
+          {},
+          hBadImg.context,
+        ),
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ProviderError && error.code === "PROVIDER_DID_NOT_RETURN_IMAGE",
+      );
+    });
   });
 });

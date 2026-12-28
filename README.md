@@ -2,6 +2,15 @@
 
 **统一多模态内容理解与生成工作台。** 接受文字、文档、图片、音频、视频输入，在隔离队列中调度已配置模型，输出文字、结构化文档、图片、音频与视频并保存为可复用私有资产。
 
+<p align="center">
+  <a href="docs/assets/promo.mp4">
+    <img src="docs/assets/promo-preview.webp" alt="ModalPlane 统一多模态工作台宣传预览" width="100%" />
+  </a>
+</p>
+<p align="center">
+  <sub>点击预览图查看或下载 <a href="docs/assets/promo.mp4">1080p 含配乐完整宣传视频（MP4）</a></sub>
+</p>
+
 > 当前为 `0.2.0-alpha.1` 统一多模态版本。
 > 实测与未覆盖边界见 [验证记录](docs/verification.md)。
 
@@ -13,6 +22,8 @@
   - 统一多模态工作台、任务中心（搜索/过滤/取消/删除）、富媒体任务详情（Markdown 渲染、JSON、图片画廊、Range 音视频播放、产物一键复用送回工作台）、网格/列表资产库、模型目录、管理员连接与部署管理页。
 - **全模态适配器矩阵**（全部由 `@modalplane/adapters/descriptors` 发布能力描述）：
   - `openai-compatible.chat`（`text.generate`）：文本生成与对话；
+  - `anthropic.messages` / `anthropic.vision`（`text.generate` / `image.describe`）：Anthropic 原生 `/v1/messages` 协议（`x-api-key`）；
+  - `gemini.generate` / `gemini.vision` / `gemini.audio` / `gemini.video` / `gemini.image-generate`：Google Gemini 原生 `/v1beta/models/{model}:generateContent` 协议（`x-goog-api-key`，含原生音视频理解与生图）；
   - `mineru.v2`（`document.parse`）：MinerU v2 异步文档解析（PDF/Office/图片），支持 `waiting`/`resume` 轮询与提取图片自动入库及 Markdown URL 重写；
   - `openai-compatible.vision`（`image.describe`）：多图视觉理解；
   - `openai-compatible.image-generate`（`image.generate`）：文生图与带参考图的图生图；
@@ -20,12 +31,13 @@
   - `funasr.batch`（`audio.transcribe`）：FunASR 批量转写（`POST /transcribe`）；
   - `openai-compatible.audio-chat`（`audio.describe`）：音频多模态理解；
   - `openai-compatible.speech`（`audio.synthesize`）：WAV / MP3 语音合成；
-  - `cosyvoice.preset`（`audio.synthesize`）：CosyVoice 预置音色语音合成（`POST /inference_preset_stream`，自动封装 RIFF/WAVE 头）；
+  - `cosyvoice.preset`（`audio.synthesize`）：CosyVoice 预置音色语音合成（`POST /inference_preset_stream`，支持长文本自动分句、采样率一致性校验与 PCM 拼接封装为单个 RIFF/WAVE）；
   - `openai-compatible.video-frames`（`video.describe`）：基于 `ffmpeg`/`ffprobe` 隔离抽帧的视频理解；
   - `openai-compatible.video-generate`（`video.generate`）：异步远端视频生成（`waiting`/`resume` 轮询）；
   - `demo.echo`（`system.echo`）：仅通过 `ENABLE_DEMO_ADAPTER=true` 启用的非 AI 链路测试适配器。
-- **管理员在线模型管理 + AES-256-GCM 凭据加密**：
-  - 管理员可在 `/admin/models` 在线新增/编辑/测试上游 API 连接与多模态部署，保存后即时生效，无需重启；
+- **管理员在线模型管理 + OAuth 授权导入 + AES-256-GCM 凭据加密**：
+  - 管理员可在 `/admin/models` 通过 OAuth 2.1（PKCE + 动态客户端注册，兼容 Sub2API 网关）一键授权接入上游平台分组、自动签发专用加密密钥并批量导入全部模型能力，也可对任意已有连接点击「同步模型」；
+  - 管理员也可手动新增/编辑/测试上游 API 连接与多模态部署，保存后即时生效，无需重启；
   - API Key 在服务端使用由 `BETTER_AUTH_SECRET` 派生的密钥通过 AES-256-GCM（绑定 `connectionId` AAD）加密存储，绝不回显给浏览器；
   - 同时兼容 `config/models.local.json` 静态只读部署配置。
 - **PostgreSQL + Drizzle + pg-boss + Better Auth**：

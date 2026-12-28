@@ -139,10 +139,32 @@ describe("adapter descriptors", () => {
       ["mineru.v2", "document.parse"],
       ["funasr.batch", "audio.transcribe"],
       ["cosyvoice.preset", "audio.synthesize"],
+      ["anthropic.messages", "text.generate"],
+      ["anthropic.vision", "image.describe"],
+      ["gemini.generate", "text.generate"],
+      ["gemini.vision", "image.describe"],
+      ["gemini.audio", "audio.describe"],
+      ["gemini.video", "video.describe"],
+      ["gemini.image-generate", "image.generate"],
     ];
     for (const [id, op] of expected) {
       expect(getDescriptor(id).operation).toBe(op);
     }
+  });
+  it("fills defaults and validates anthropic.messages and gemini.image-generate parameters", () => {
+    expect(getDescriptor("anthropic.messages").parameters.parse({})).toEqual({
+      temperature: 0.7,
+      maxTokens: 4096,
+    });
+    expect(() =>
+      getDescriptor("anthropic.messages").parameters.parse({ temperature: 1.5 }),
+    ).toThrow();
+    expect(getDescriptor("gemini.image-generate").parameters.parse({})).toEqual({
+      aspectRatio: "1:1",
+    });
+    expect(() =>
+      getDescriptor("gemini.image-generate").parameters.parse({ aspectRatio: "2:1" }),
+    ).toThrow();
   });
   it("rejects unknown adapters", () => expect(() => getDescriptor("unknown.adapter")).toThrow());
 });

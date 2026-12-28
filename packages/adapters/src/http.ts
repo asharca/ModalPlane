@@ -43,24 +43,31 @@ export function mapProviderFailure(error: unknown): ProviderError {
   return new ProviderError("PROVIDER_EXECUTION_UNCERTAIN");
 }
 
+export type ProviderAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
+
 export async function providerFetch(
   deployment: Deployment,
   context: AdapterContext,
   pathOrUrl: string,
-  init: RequestInit = {},
+  init: RequestInit & { authScheme?: ProviderAuthScheme } = {},
   timeoutMs = 120_000,
 ): Promise<Response> {
+  const { authScheme = "bearer", ...fetchInit } = init;
   const { baseUrl, apiKey } = resolveProviderCredential(deployment, context);
   const target =
     pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")
       ? pathOrUrl
       : `${baseUrl}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`;
-  const headers = new Headers(init.headers);
-  if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
+  const headers = new Headers(fetchInit.headers);
+  if (apiKey) {
+    if (authScheme === "x-api-key") headers.set("x-api-key", apiKey);
+    else if (authScheme === "x-goog-api-key") headers.set("x-goog-api-key", apiKey);
+    else headers.set("Authorization", `Bearer ${apiKey}`);
+  }
   const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), context.signal]);
   let response: Response;
   try {
-    response = await fetch(target, { ...init, headers, signal, redirect: "error" });
+    response = await fetch(target, { ...fetchInit, headers, signal, redirect: "error" });
   } catch {
     context.signal.throwIfAborted();
     throw new ProviderError("PROVIDER_EXECUTION_UNCERTAIN");

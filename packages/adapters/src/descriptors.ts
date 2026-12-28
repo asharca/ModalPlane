@@ -315,6 +315,170 @@ const cosyvoicePresetDescriptor: AdapterDescriptor = {
   requiresConnection: true,
 };
 
+const anthropicMessagesDescriptor: AdapterDescriptor = {
+  id: "anthropic.messages",
+  operation: "text.generate",
+  inputs: [
+    { name: "text", label: "提示词 / 正文", type: "text", required: true, maxChars: 64_000 },
+    { name: "system", label: "系统提示", type: "text", required: false, maxChars: 16_000 },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    temperature: z.number().min(0).max(1).default(0.7),
+    maxTokens: z.number().int().min(64).max(32_768).default(4096),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const anthropicVisionDescriptor: AdapterDescriptor = {
+  id: "anthropic.vision",
+  operation: "image.describe",
+  inputs: [
+    {
+      name: "image",
+      label: "图片",
+      type: "asset",
+      required: true,
+      maxItems: 4,
+      maxBytes: 20 * MiB,
+      mimeTypes: ["image/png", "image/jpeg", "image/webp", "image/gif"],
+    },
+    { name: "prompt", label: "理解提示词", type: "text", required: false, maxChars: 8_000 },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    maxTokens: z.number().int().min(64).max(16_384).default(4096),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const geminiGenerateDescriptor: AdapterDescriptor = {
+  id: "gemini.generate",
+  operation: "text.generate",
+  inputs: [
+    { name: "text", label: "提示词 / 正文", type: "text", required: true, maxChars: 64_000 },
+    { name: "system", label: "系统提示", type: "text", required: false, maxChars: 16_000 },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    temperature: z.number().min(0).max(2).default(0.7),
+    maxTokens: z.number().int().min(64).max(32_768).optional(),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const geminiVisionDescriptor: AdapterDescriptor = {
+  id: "gemini.vision",
+  operation: "image.describe",
+  inputs: [
+    {
+      name: "image",
+      label: "图片",
+      type: "asset",
+      required: true,
+      maxItems: 4,
+      maxBytes: 20 * MiB,
+      mimeTypes: ["image/png", "image/jpeg", "image/webp", "image/gif"],
+    },
+    { name: "prompt", label: "理解提示词", type: "text", required: false, maxChars: 8_000 },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    maxTokens: z.number().int().min(64).max(16_384).optional(),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const geminiAudioDescriptor: AdapterDescriptor = {
+  id: "gemini.audio",
+  operation: "audio.describe",
+  inputs: [
+    {
+      name: "audio",
+      label: "音频",
+      type: "asset",
+      required: true,
+      maxItems: 1,
+      maxBytes: 20 * MiB,
+      mimeTypes: [
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mpeg",
+        "audio/ogg",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/webm",
+      ],
+    },
+    { name: "prompt", label: "理解提示词", type: "text", required: false, maxChars: 8_000 },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    maxTokens: z.number().int().min(64).max(16_384).optional(),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const geminiVideoDescriptor: AdapterDescriptor = {
+  id: "gemini.video",
+  operation: "video.describe",
+  inputs: [
+    {
+      name: "video",
+      label: "视频文件",
+      type: "asset",
+      required: true,
+      maxItems: 1,
+      maxBytes: 20 * MiB,
+      mimeTypes: ["video/mp4", "video/webm", "video/quicktime"],
+    },
+    { name: "prompt", label: "理解提示词", type: "text", required: false, maxChars: 8_000 },
+  ],
+  outputs: ["text"],
+  parameters: z.strictObject({
+    maxTokens: z.number().int().min(64).max(16_384).optional(),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
+const geminiImageGenerateDescriptor: AdapterDescriptor = {
+  id: "gemini.image-generate",
+  operation: "image.generate",
+  inputs: [
+    { name: "prompt", label: "画面描述词", type: "text", required: true, maxChars: 4_000 },
+    {
+      name: "reference",
+      label: "参考图",
+      type: "asset",
+      required: false,
+      maxItems: 1,
+      maxBytes: 20 * MiB,
+      mimeTypes: ["image/png", "image/jpeg", "image/webp"],
+    },
+  ],
+  outputs: ["image"],
+  parameters: z.strictObject({
+    aspectRatio: z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"]).default("1:1"),
+  }),
+  replaySafe: false,
+  supportsCancel: false,
+  requiresConnection: true,
+};
+
 export const descriptors: Readonly<Record<string, AdapterDescriptor>> = Object.fromEntries(
   [
     demoDescriptor,
@@ -329,6 +493,13 @@ export const descriptors: Readonly<Record<string, AdapterDescriptor>> = Object.f
     mineruDescriptor,
     funasrBatchDescriptor,
     cosyvoicePresetDescriptor,
+    anthropicMessagesDescriptor,
+    anthropicVisionDescriptor,
+    geminiGenerateDescriptor,
+    geminiVisionDescriptor,
+    geminiAudioDescriptor,
+    geminiVideoDescriptor,
+    geminiImageGenerateDescriptor,
   ].map((descriptor) => [descriptor.id, descriptor]),
 );
 

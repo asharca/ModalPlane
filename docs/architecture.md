@@ -24,7 +24,8 @@ interface ModelAdapter {
 
 - **流式资产输入与产物发射**：输入资产通过 `open()` 按流读取；产物通过 `context.emit({ kind, filename, mimeType, body })` 流式落盘并返回 `{ assetId }`，在任务成功提交事务前对外不可见。单任务最多发射 64 个产物（支持多图文档解析）。
 - **真实远端异步路径**：`mineru.v2` 与 `openai-compatible.video-generate` 在 `start()` 提交远端作业并校验同源回调 URL 后返回 `{ state: "waiting", handle, pollAfterSeconds }`，由 Worker 持久化 `tasks.remote_handle` 并通过 `pg-boss` 延迟投递后续作业调用 `resume()` 轮询与收集结果。
-- **本地专有服务适配**：`funasr.batch` 对接 FunASR `/transcribe` 表单接口，`cosyvoice.preset` 对接 CosyVoice `/inference_preset_stream` 流式 PCM 接口并结合 `x-audio-sample-rate` 封装为标准 RIFF/WAVE 音频；OpenAI 兼容推理模型在 `content` 为空而仅返回 `reasoning`/`reasoning_content` 时附带告警返回思考文本。
+- **混合协议与本地专有服务适配**：支持 OpenAI 兼容协议（`Authorization: Bearer`）、Anthropic 原生 `/v1/messages`（`x-api-key`）、Google Gemini 原生 `/v1beta/models/{model}:generateContent`（`x-goog-api-key`，覆盖文本/图像/音频/视频理解与原生生图）；`funasr.batch` 对接 FunASR `/transcribe` 表单接口，`cosyvoice.preset` 对接 CosyVoice `/inference_preset_stream` 流式 PCM 接口，对长文本按句/子句预算自动分段顺序合成，校验各段 `x-audio-sample-rate` 一致性并按 16-bit 对齐后拼接封装为单个标准 RIFF/WAVE 音频；推理模型在正文为空而仅返回思考内容时附带告警返回思考文本。
+- **平台 OAuth 2.1 + MCP 授权导入**：管理员可在 `/admin/models` 发起 Sub2API 兼容的 OAuth 2.1（RFC 8414 + RFC 7591 DCR + S256 PKCE）授权，服务端将瞬态授权与会话令牌封存于绑定 `ownerId` AAD 的 AES-256-GCM `HttpOnly` Cookie，经 `/api/v1/mcp` 读取分组并自动签发分组专用 API 密钥入库，再调用各协议 `/models` 接口批量发现与原子导入部署。
 - **视频抽帧隔离**：`openai-compatible.video-frames` 使用节点 `node:child_process` 调用受限白名单的 `ffprobe` / `ffmpeg`（`-protocol_whitelist file,pipe -format_whitelist mov,matroska -an`）在临时目录抽样最多 16 帧 JPEG 并始终在 `finally` 清理临时文件。
 - **超时上传清理**：Worker 启动及每 30 分钟运行 `cleanupStaleUploads`，将超过 2 小时的 `pending`/`uploading` 资产标为 `rejected` 并清除孤儿文件与 `.part` 临时文件。
 

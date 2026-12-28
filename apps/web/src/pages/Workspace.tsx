@@ -90,6 +90,7 @@ const parameterLabels: Record<string, string> = {
   speed: "语速",
   format: "音频格式",
   size: "输出分辨率",
+  aspectRatio: "画面比例",
   quality: "生成质量",
   count: "生成张数",
   maxFrames: "抽样帧数上限",

@@ -113,14 +113,17 @@ export function Settings() {
           </CardHeader>
           <CardContent className="space-y-2 text-xs leading-6 text-muted-foreground">
             <p>
-              <code>openai-compatible.chat</code>（文本生成）、<code>mineru.v2</code>
+              <code>openai-compatible.chat</code>（文本生成）、<code>anthropic.messages</code>
+              （Claude 对话）、<code>gemini.generate</code>（Gemini 对话）、<code>mineru.v2</code>
               （PDF/Office/图片文档解析，异步轮询与提取图片入库）、
-              <code>openai-compatible.vision</code>（图像理解）、
-              <code>openai-compatible.image-generate</code>（文生图/图生图）、
+              <code>openai-compatible.vision</code> / <code>anthropic.vision</code> /{" "}
+              <code>gemini.vision</code>（图像理解）、
+              <code>openai-compatible.image-generate</code> / <code>gemini.image-generate</code>
+              （文生图/图生图）、
               <code>openai-compatible.transcription</code> / <code>funasr.batch</code>（语音转写）、
-              <code>openai-compatible.audio-chat</code>（音频理解）、
+              <code>openai-compatible.audio-chat</code> / <code>gemini.audio</code>（音频理解）、
               <code>openai-compatible.speech</code> / <code>cosyvoice.preset</code>（TTS 合成）、
-              <code>openai-compatible.video-frames</code>（FFmpeg 抽帧理解）、
+              <code>openai-compatible.video-frames</code> / <code>gemini.video</code>（视频理解）、
               <code>openai-compatible.video-generate</code>（异步视频生成）。
             </p>
           </CardContent>

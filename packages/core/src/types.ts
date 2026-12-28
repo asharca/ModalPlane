@@ -136,6 +136,38 @@ export type ManagedDeploymentSnapshot = {
   updatedAt?: string;
 };
 
+export type GatewayGroupSnapshot = {
+  id: number;
+  name: string;
+  description: string;
+  platform: string;
+  status: string;
+  rateMultiplier?: number;
+  allowImageGeneration?: boolean;
+};
+
+export type DiscoveredDeploymentCandidate = {
+  suggestedId: string;
+  suggestedName: string;
+  model: string;
+  displayName: string;
+  adapter: string;
+  operation: Operation;
+  connectionId: string;
+  protocol: "openai" | "anthropic" | "gemini";
+  recommended: boolean;
+  existingDeploymentId?: string;
+};
+
+export type OAuthImportSessionSnapshot = {
+  connected: boolean;
+  gatewayOrigin?: string;
+  inferenceOrigin?: string;
+  locality?: "local" | "external";
+  canCreateApiKey?: boolean;
+  groups?: GatewayGroupSnapshot[];
+};
+
 export type UserRole = "user" | "admin";
 
 export type ApiKeySnapshot = {

@@ -91,10 +91,17 @@ node packages/cli/modalplane.mjs read <assetId> --offset 0 --max-length 12000 --
 | `GET /api/v1/admin/connections` | 列出数据库保存的服务连接（仅含 `apiKeyConfigured` 布尔标记） |
 | `PUT /api/v1/admin/connections/:id` | 新增或更新连接；`apiKey` 经 AES-256-GCM 加密保存；`clearApiKey: true` 清除密钥 |
 | `DELETE /api/v1/admin/connections/:id` | 删除未被部署引用的连接（引用中返回 409 `CONNECTION_IN_USE`） |
-| `POST /api/v1/admin/connections/:id/test` | 服务端安全连通性探测（不透传响应体，禁止重定向） |
+| `POST /api/v1/admin/connections/:id/test` | 服务端安全连通性探测（兼容 OpenAI / Anthropic / Gemini 鉴权头，不透传响应体，禁止重定向） |
+| `POST /api/v1/admin/connections/:id/discover` | 探测指定连接上游 `/models` 列表并返回可导入的能力候选 |
 | `GET /api/v1/admin/deployments` | 列出数据库与静态配置文件/Demo 部署 |
 | `PUT /api/v1/admin/deployments/:id` | 新增或更新数据库部署，按适配器校验输入槽收窄配置；禁止覆盖保留/静态 ID |
+| `POST /api/v1/admin/deployments/batch` | 在单事务内校验并批量新增或更新数据库部署（最多 100 项） |
 | `DELETE /api/v1/admin/deployments/:id` | 删除数据库部署 |
+| `POST /api/v1/admin/oauth-import/start` | 发起 Sub2API 兼容的 OAuth 2.1（DCR + S256 PKCE）授权流程 |
+| `POST /api/v1/admin/oauth-import/exchange` | 兑换授权码并探测 MCP 工具权限与可用分组（令牌加密存于 `HttpOnly` Cookie） |
+| `GET /api/v1/admin/oauth-import/session` | 检查/刷新当前平台授权会话并返回最新分组列表 |
+| `POST /api/v1/admin/oauth-import/provision-group` | 通过 MCP 为选定分组签发专用 API 密钥（仅服务端加密入库）并发现候选模型 |
+| `POST /api/v1/admin/oauth-import/disconnect` | 尽力撤销远端令牌并清除本地加密授权 Cookie |
 
 ## 错误码补充
 
@@ -104,4 +111,6 @@ node packages/cli/modalplane.mjs read <assetId> --offset 0 --max-length 12000 --
 - `API_KEY_LIMIT_REACHED` (409)：用户 API 密钥数量达到上限；
 - `CONNECTION_IN_USE` (409)：连接仍被部署引用；
 - `DEPLOYMENT_ID_RESERVED` (409)：尝试修改系统保留或静态配置文件部署 ID；
+- `OAUTH_DISCOVERY_FAILED` / `OAUTH_EXCHANGE_FAILED` / `MODEL_DISCOVERY_FAILED` / `UPSTREAM_MCP_FAILED` (502)：上游 OAuth 发现、授权码兑换、模型发现或 MCP 调用失败；
+- `OAUTH_STATE_INVALID` (400)、`OAUTH_SESSION_EXPIRED` (401)、`OAUTH_READ_ONLY_CONSENT` (403)：OAuth 授权状态无效、会话过期或仅授予只读权限；
 - 适配器执行失败码：`PROVIDER_TASK_FAILED`、`PROVIDER_NOT_CONFIGURED`、`PROVIDER_CREDENTIAL_MISSING`、`PROVIDER_DID_NOT_RETURN_WAV`、`PROVIDER_DID_NOT_RETURN_MP3`、`PROVIDER_DID_NOT_RETURN_IMAGE`、`PROVIDER_DID_NOT_RETURN_VIDEO`、`FFMPEG_FAILED`。

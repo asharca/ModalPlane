@@ -1,4 +1,5 @@
 import type { ModelAdapter } from "@modalplane/core/types";
+import { anthropicMessagesAdapter, anthropicVisionAdapter } from "./anthropic.ts";
 import {
   cosyvoicePresetAdapter,
   funasrBatchAdapter,
@@ -14,6 +15,13 @@ import {
 import { videoFramesAdapter, videoGenerateAdapter } from "./compatible-video.ts";
 import { demoAdapter } from "./demo.ts";
 import { descriptors } from "./descriptors.ts";
+import {
+  geminiAudioAdapter,
+  geminiGenerateAdapter,
+  geminiImageGenerateAdapter,
+  geminiVideoAdapter,
+  geminiVisionAdapter,
+} from "./gemini.ts";
 import { mineruAdapter } from "./mineru.ts";
 
 export { descriptors, getDescriptor } from "./descriptors.ts";
@@ -34,6 +42,13 @@ const adapters: Record<string, ModelAdapter> = {
   "mineru.v2": mineruAdapter,
   "funasr.batch": funasrBatchAdapter,
   "cosyvoice.preset": cosyvoicePresetAdapter,
+  "anthropic.messages": anthropicMessagesAdapter,
+  "anthropic.vision": anthropicVisionAdapter,
+  "gemini.generate": geminiGenerateAdapter,
+  "gemini.vision": geminiVisionAdapter,
+  "gemini.audio": geminiAudioAdapter,
+  "gemini.video": geminiVideoAdapter,
+  "gemini.image-generate": geminiImageGenerateAdapter,
 };
 for (const id of Object.keys(descriptors)) {
   if (!Object.hasOwn(adapters, id))

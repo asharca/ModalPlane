@@ -78,6 +78,15 @@ const messages: Record<string, string> = {
   FFMPEG_FAILED: "视频探测或抽帧处理失败，请确认视频格式完整且系统已安装 ffmpeg。",
   WORKER_FAILED_UNCERTAIN: "执行节点异常中断，队列已停止重试该任务。",
   INVALID_ADAPTER_OUTPUT: "适配器输出不符合平台协议。",
+  OAUTH_DISCOVERY_FAILED:
+    "无法获取上游平台的 OAuth 元数据或完成动态客户端注册，请确认平台地址正确且已启用 MCP OAuth。",
+  OAUTH_STATE_INVALID: "授权状态校验失败或已过期，请重新发起平台授权。",
+  OAUTH_EXCHANGE_FAILED: "上游平台拒绝了授权码兑换，请重新授权后重试。",
+  OAUTH_SESSION_EXPIRED: "平台授权会话已过期，请重新点击授权连接。",
+  OAUTH_READ_ONLY_CONSENT:
+    "当前授权仅为只读权限，无法自动创建 API 密钥；请重新授权并勾选读写权限。",
+  MODEL_DISCOVERY_FAILED: "拉取上游模型列表失败，请确认连接地址、协议路径与密钥有效。",
+  UPSTREAM_MCP_FAILED: "调用上游平台 MCP 接口失败，请确认授权有效或稍后重试。",
 };
 
 export const errorCodeMessage = (code: string): string | undefined =>
