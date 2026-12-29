@@ -123,7 +123,8 @@ export function Settings() {
               <code>openai-compatible.transcription</code> / <code>funasr.batch</code> /{" "}
               <code>funasr.stream</code>（语音转写与原生流式）、
               <code>openai-compatible.audio-chat</code> / <code>gemini.audio</code>（音频理解）、
-              <code>openai-compatible.speech</code> / <code>cosyvoice.preset</code>（TTS 合成）、
+              <code>openai-compatible.speech</code> / <code>cosyvoice.preset</code>（CosyVoice 3
+              全模式）/ <code>breeze.tts</code>（Breeze-TTS 2 全参数语音合成）、
               <code>openai-compatible.video-frames</code> / <code>gemini.video</code>（视频理解）、
               <code>openai-compatible.video-generate</code>（异步视频生成）。
             </p>

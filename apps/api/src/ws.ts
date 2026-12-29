@@ -4,6 +4,7 @@ import {
   buildWavHeader,
   ProviderError,
   streamSpeechSynthesis,
+  type TtsStreamExtras,
   toWebSocketUrl,
   transcribeAudioBuffer,
 } from "@modalplane/adapters";
@@ -15,12 +16,13 @@ import { user } from "@modalplane/database/schema";
 import { getDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import { resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
+import type { LocalStorage } from "@modalplane/storage";
 import { eq } from "drizzle-orm";
 import WebSocket, { WebSocketServer } from "ws";
 import { z } from "zod";
 import type { Auth } from "./auth.ts";
 import { verifyBearerApiKey } from "./service.ts";
-import type { StreamLimiter } from "./stream.ts";
+import { resolveTtsStreamExtras, type StreamLimiter } from "./stream.ts";
 import { loadLiveCatalog } from "./tasks.ts";
 
 const HEARTBEAT_INTERVAL_MS = 25_000;
@@ -45,6 +47,7 @@ type WsDeps = {
   db: Database;
   env: Environment;
   auth: Auth;
+  storage?: LocalStorage;
   catalog: Map<string, Deployment>;
   limiter: StreamLimiter;
 };
@@ -207,6 +210,10 @@ const ttsStartSchema = z.strictObject({
   type: z.literal("start"),
   deploymentId: z.string().min(1).max(80),
   parameters: z.record(z.string(), z.json()).default({}),
+  instruction: z.string().max(2000).optional(),
+  promptText: z.string().max(2000).optional(),
+  refText: z.string().max(2000).optional(),
+  referenceAssetId: z.uuid().optional(),
 });
 
 const ttsClientMessageSchema = z.discriminatedUnion("type", [
@@ -217,9 +224,10 @@ const ttsClientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("end") }),
 ]);
 
-function handleTtsWebSocket(ws: WebSocket, deps: WsDeps, release: () => void) {
+function handleTtsWebSocket(ws: WebSocket, deps: WsDeps, ownerId: string, release: () => void) {
   let deployment: Deployment | null = null;
   let parameters: Record<string, Json> = {};
+  let extras: TtsStreamExtras = {};
   let maxChars = 4000;
   let textBuffer = "";
   let generation = 0;
@@ -241,7 +249,13 @@ function handleTtsWebSocket(ws: WebSocket, deps: WsDeps, release: () => void) {
       activeAbort = controller;
       const context = makeWsContext(dep, deps.env, controller.signal);
       try {
-        for await (const event of streamSpeechSynthesis(dep, trimmed, parameters, context)) {
+        for await (const event of streamSpeechSynthesis(
+          dep,
+          trimmed,
+          parameters,
+          context,
+          extras,
+        )) {
           if (
             myGen !== generation ||
             controller.signal.aborted ||
@@ -329,6 +343,7 @@ function handleTtsWebSocket(ws: WebSocket, deps: WsDeps, release: () => void) {
           string,
           Json
         >;
+        extras = await resolveTtsStreamExtras(deps.db, deps.storage, found, ownerId, msg);
         deployment = found;
         sendJson(ws, { type: "ready", deploymentId: found.id });
       } catch (error) {
@@ -864,7 +879,7 @@ export function attachWebSocketServer(
         ws.on("close", () => clearInterval(heartbeat));
 
         if (pathname === "/api/v1/ws/tts") {
-          handleTtsWebSocket(ws, deps, release);
+          handleTtsWebSocket(ws, deps, identity.ownerId, release);
         } else {
           handleAsrWebSocket(ws, deps, release);
         }

@@ -169,7 +169,7 @@ const SPOKEN_CONTENT_RE = /[\p{L}\p{N}]/u;
 const SPOKEN_SYMBOL_RE = /^[%‰$€£¥℃℉&+#@+=]$/;
 const PUNCT_OR_SYMBOL_RE = /^[\p{P}\p{S}]$/u;
 const ATOMIC_TOKEN_RE =
-  /<\|[^|\r\n]{1,32}\|>|\[[^[\]\r\n]{1,32}\]|[0-9]+(?:[.,][0-9]+)*|[A-Za-z]+(?:['-][A-Za-z]+)*/g;
+  /<\|[^|\r\n]{1,32}\|>|\[[^[\]\r\n]{1,32}\]|\([^()\r\n]{1,32}\)|[0-9]+(?:[.,][0-9]+)*|[A-Za-z]+(?:['-][A-Za-z]+)*/g;
 
 function cosyvoiceCharWeight(ch: string): number {
   if (/^\s$/.test(ch)) return 0.1;
@@ -743,6 +743,13 @@ export async function transcribeAudioBuffer(
   throw new ProviderError("OPERATION_NOT_SUPPORTED");
 }
 
+export type TtsStreamExtras = {
+  instruction?: string;
+  promptText?: string;
+  refText?: string;
+  referenceAudio?: { bytes: Buffer; filename: string; mimeType: string };
+};
+
 export type TtsStreamEvent =
   | {
       type: "meta";
@@ -756,102 +763,387 @@ export type TtsStreamEvent =
   | { type: "chunk"; index: number; seq: number; data: Buffer }
   | { type: "segment_end"; index: number; total: number };
 
-/** Streams synthesized audio chunks from cosyvoice.preset or openai-compatible.speech. */
+const TTS_SEGMENT_TIMEOUT_MS = 300_000;
+const COSYVOICE_PROMPT_PREFIX = "You are a helpful assistant.<|endofprompt|>";
+
+type CosyvoiceResolvedPlan = {
+  mode: "preset" | "zero_shot" | "instruct" | "cross_lingual";
+  voiceId: string;
+  warmup: boolean;
+  segments: string[];
+  promptText: string;
+  warnings: string[];
+};
+
+function resolveCosyvoicePlan(
+  text: string,
+  parameters: Record<string, Json>,
+  extras?: TtsStreamExtras,
+): CosyvoiceResolvedPlan {
+  const autoSegment = parameters.autoSegment !== false;
+  const maxUnits =
+    typeof parameters.maxSegmentUnits === "number" && Number.isFinite(parameters.maxSegmentUnits)
+      ? Math.max(20, Math.min(160, Math.round(parameters.maxSegmentUnits)))
+      : COSYVOICE_MAX_SEGMENT_UNITS;
+  const maxChars = Math.max(COSYVOICE_MAX_SEGMENT_CHARS, maxUnits * 3);
+  const trimmed = text.trim();
+  if (!trimmed) throw new ProviderError("INVALID_ADAPTER_INPUT");
+  const segments = autoSegment ? splitCosyvoiceText(trimmed, { maxUnits, maxChars }) : [trimmed];
+  if (!segments.length) throw new ProviderError("INVALID_ADAPTER_INPUT");
+
+  const customVoice =
+    typeof parameters.customVoice === "string" ? parameters.customVoice.trim() : "";
+  const voiceId = customVoice || String(parameters.voice ?? "warm-companion");
+  const warmup = parameters.warmup === true;
+  const rawMode =
+    parameters.mode === "preset" ||
+    parameters.mode === "zero_shot" ||
+    parameters.mode === "instruct" ||
+    parameters.mode === "cross_lingual"
+      ? parameters.mode
+      : "auto";
+  const hasRef = Boolean(extras?.referenceAudio);
+  const promptTextRaw = extras?.promptText?.trim() ?? "";
+  const instructionRaw = extras?.instruction?.trim() ?? "";
+  const warnings: string[] = [];
+
+  let mode: CosyvoiceResolvedPlan["mode"];
+  if (rawMode === "auto") {
+    if (!hasRef) {
+      mode = "preset";
+    } else if (instructionRaw) {
+      mode = "instruct";
+    } else if (promptTextRaw) {
+      mode = "zero_shot";
+    } else {
+      mode = "cross_lingual";
+    }
+  } else {
+    mode = rawMode;
+  }
+
+  if (mode === "preset") {
+    if (instructionRaw && !hasRef) {
+      warnings.push("CosyVoice 预置音色模式不接受风格指令；如需方言或情绪指令请同时上传参考音频。");
+    }
+    return { mode, voiceId, warmup, segments, promptText: "", warnings };
+  }
+
+  if (!hasRef) {
+    throw new ProviderError("INVALID_ADAPTER_INPUT");
+  }
+
+  if (mode === "instruct") {
+    if (!instructionRaw) throw new ProviderError("INVALID_ADAPTER_INPUT");
+    const promptText = promptTextRaw.includes("<|endofprompt|>")
+      ? promptTextRaw
+      : `You are a helpful assistant. ${instructionRaw}<|endofprompt|>${promptTextRaw}`;
+    return { mode, voiceId, warmup, segments, promptText, warnings };
+  }
+
+  if (mode === "cross_lingual") {
+    const promptText = promptTextRaw.includes("<|endofprompt|>")
+      ? promptTextRaw
+      : COSYVOICE_PROMPT_PREFIX;
+    return { mode, voiceId, warmup, segments, promptText, warnings };
+  }
+
+  if (!promptTextRaw) throw new ProviderError("INVALID_ADAPTER_INPUT");
+  const promptText = promptTextRaw.includes("<|endofprompt|>")
+    ? promptTextRaw
+    : `${COSYVOICE_PROMPT_PREFIX}${promptTextRaw}`;
+  return { mode, voiceId, warmup, segments, promptText, warnings };
+}
+
+function buildCosyvoiceRequestInit(
+  plan: CosyvoiceResolvedPlan,
+  segment: string,
+  referenceAudio?: TtsStreamExtras["referenceAudio"],
+): { path: string; init: RequestInit } {
+  if (plan.mode === "preset") {
+    const params = new URLSearchParams({
+      tts_text: segment,
+      voice_id: plan.voiceId,
+    });
+    if (plan.warmup) params.set("warmup", "true");
+    return {
+      path: "/inference_preset_stream",
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      },
+    };
+  }
+  if (!referenceAudio) throw new ProviderError("INVALID_ADAPTER_INPUT");
+  const form = new FormData();
+  form.set("tts_text", segment);
+  form.set("prompt_text", plan.promptText);
+  form.set(
+    "prompt_wav",
+    new File([new Uint8Array(referenceAudio.bytes)], referenceAudio.filename, {
+      type: referenceAudio.mimeType,
+    }),
+  );
+  return {
+    path: "/inference_zero_shot_stream",
+    init: { method: "POST", body: form },
+  };
+}
+
+type BreezeResolvedPlan = {
+  segments: string[];
+  instruction: string;
+  refText: string;
+  cfgScale: number;
+  guidanceScaleRef?: number;
+  guidanceScaleIns?: number;
+  seed: number;
+  maxNewTokens: number;
+  temperature: number;
+  topP: number;
+  topK: number;
+  doSample: boolean;
+  repetitionPenalty: number;
+  speaker: string;
+  warnings: string[];
+};
+
+function resolveBreezePlan(
+  text: string,
+  parameters: Record<string, Json>,
+  extras?: TtsStreamExtras,
+): BreezeResolvedPlan {
+  const autoSegment = parameters.autoSegment !== false;
+  const maxUnits =
+    typeof parameters.maxSegmentUnits === "number" && Number.isFinite(parameters.maxSegmentUnits)
+      ? Math.max(40, Math.min(400, Math.round(parameters.maxSegmentUnits)))
+      : 160;
+  const maxChars = Math.max(400, maxUnits * 3);
+  const trimmed = text.trim();
+  if (!trimmed) throw new ProviderError("INVALID_ADAPTER_INPUT");
+  const segments = autoSegment ? splitCosyvoiceText(trimmed, { maxUnits, maxChars }) : [trimmed];
+  if (!segments.length) throw new ProviderError("INVALID_ADAPTER_INPUT");
+
+  const hasRef = Boolean(extras?.referenceAudio);
+  const refText = (extras?.refText ?? extras?.promptText ?? "").trim();
+  if (hasRef !== Boolean(refText)) {
+    throw new ProviderError("INVALID_ADAPTER_INPUT");
+  }
+
+  const instruction = extras?.instruction?.trim() ?? "";
+  const guidanceScaleRef =
+    typeof parameters.guidanceScaleRef === "number" ? parameters.guidanceScaleRef : undefined;
+  const guidanceScaleIns =
+    typeof parameters.guidanceScaleIns === "number" ? parameters.guidanceScaleIns : undefined;
+  if ((guidanceScaleRef !== undefined) !== (guidanceScaleIns !== undefined)) {
+    throw new ProviderError("INVALID_ADAPTER_INPUT");
+  }
+  if (guidanceScaleRef !== undefined && (!hasRef || !instruction)) {
+    throw new ProviderError("INVALID_ADAPTER_INPUT");
+  }
+
+  const warnings: string[] = [];
+  const requestedCfg = typeof parameters.cfgScale === "number" ? parameters.cfgScale : undefined;
+  let cfgScale: number;
+  if (instruction) {
+    cfgScale = requestedCfg ?? 4.0;
+  } else {
+    if (requestedCfg !== undefined && requestedCfg !== 1) {
+      warnings.push("未提供音色设计或语气指令时，Breeze-TTS 2 自动将 cfgScale 调整为 1.0。");
+    }
+    cfgScale = 1.0;
+  }
+
+  return {
+    segments,
+    instruction,
+    refText,
+    cfgScale,
+    guidanceScaleRef,
+    guidanceScaleIns,
+    seed: typeof parameters.seed === "number" ? Math.trunc(parameters.seed) : 42,
+    maxNewTokens:
+      typeof parameters.maxNewTokens === "number" ? Math.trunc(parameters.maxNewTokens) : 1500,
+    temperature: typeof parameters.temperature === "number" ? parameters.temperature : 0.9,
+    topP: typeof parameters.topP === "number" ? parameters.topP : 1,
+    topK: typeof parameters.topK === "number" ? Math.trunc(parameters.topK) : 0,
+    doSample: parameters.doSample !== false,
+    repetitionPenalty:
+      typeof parameters.repetitionPenalty === "number" ? parameters.repetitionPenalty : 1.1,
+    speaker:
+      typeof parameters.speaker === "string" && parameters.speaker.trim()
+        ? parameters.speaker.trim()
+        : "S0",
+    warnings,
+  };
+}
+
+function buildBreezeFormData(
+  plan: BreezeResolvedPlan,
+  segment: string,
+  referenceAudio?: TtsStreamExtras["referenceAudio"],
+): FormData {
+  const form = new FormData();
+  form.set("text", segment);
+  form.set("cfg_scale", String(plan.cfgScale));
+  form.set("seed", String(plan.seed));
+  form.set("max_new_tokens", String(plan.maxNewTokens));
+  form.set("temperature", String(plan.temperature));
+  form.set("top_p", String(plan.topP));
+  form.set("top_k", String(plan.topK));
+  form.set("do_sample", plan.doSample ? "true" : "false");
+  form.set("repetition_penalty", String(plan.repetitionPenalty));
+  form.set("speaker", plan.speaker);
+  if (plan.instruction) form.set("instruction", plan.instruction);
+  if (plan.guidanceScaleRef !== undefined && plan.guidanceScaleIns !== undefined) {
+    form.set("guidance_scale_ref", String(plan.guidanceScaleRef));
+    form.set("guidance_scale_ins", String(plan.guidanceScaleIns));
+  }
+  if (referenceAudio) {
+    form.set("ref_text", plan.refText);
+    form.set(
+      "ref_audio",
+      new File([new Uint8Array(referenceAudio.bytes)], referenceAudio.filename, {
+        type: referenceAudio.mimeType,
+      }),
+    );
+  }
+  return form;
+}
+
+async function* streamPcmSegments(
+  segments: string[],
+  context: AdapterContext,
+  fetchSegment: (segment: string, index: number) => Promise<Response>,
+  sampleRateHeaders: string[],
+): AsyncGenerator<TtsStreamEvent> {
+  let sampleRate: number | null = null;
+  let totalPcmBytes = 0;
+  let seq = 0;
+
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    context.signal.throwIfAborted();
+    if (MAX_COSYVOICE_PCM_BYTES - totalPcmBytes < 2) {
+      throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
+    }
+
+    const response = await fetchSegment(segment, index);
+    let rawRateStr: string | null = null;
+    for (const h of sampleRateHeaders) {
+      const val = response.headers.get(h);
+      if (val) {
+        rawRateStr = val;
+        break;
+      }
+    }
+    const rawRate = Number(rawRateStr ?? "24000");
+    const segmentRate =
+      Number.isInteger(rawRate) && rawRate >= 8000 && rawRate <= 96000 ? rawRate : 24000;
+    if (sampleRate === null) {
+      sampleRate = segmentRate;
+      yield {
+        type: "meta",
+        format: "pcm_s16le",
+        sampleRate,
+        channels: 1,
+        bitDepth: 16,
+        totalSegments: segments.length,
+      };
+    } else if (segmentRate !== sampleRate) {
+      await response.body?.cancel().catch(() => {});
+      throw new ProviderError("INVALID_PROVIDER_OUTPUT");
+    }
+
+    if (!response.body) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
+    yield { type: "segment_start", index, total: segments.length, text: segment };
+
+    const reader = response.body.getReader();
+    let carry: Buffer | null = null;
+    let segmentBytes = 0;
+    let finished = false;
+    try {
+      while (true) {
+        context.signal.throwIfAborted();
+        const { done, value } = await reader.read();
+        if (done) {
+          finished = true;
+          break;
+        }
+        if (!value || value.byteLength === 0) continue;
+        let buf = Buffer.from(value);
+        if (carry) {
+          buf = Buffer.concat([carry, buf]);
+          carry = null;
+        }
+        if (buf.byteLength % 2 !== 0) {
+          carry = Buffer.from([buf[buf.byteLength - 1]]);
+          buf = buf.subarray(0, buf.byteLength - 1);
+        }
+        if (buf.byteLength === 0) continue;
+        totalPcmBytes += buf.byteLength;
+        if (totalPcmBytes > MAX_COSYVOICE_PCM_BYTES) {
+          throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
+        }
+        segmentBytes += buf.byteLength;
+        seq += 1;
+        yield { type: "chunk", index, seq, data: buf };
+      }
+    } catch (error) {
+      if (error instanceof ProviderError) throw error;
+      context.signal.throwIfAborted();
+      throw new ProviderError("PROVIDER_EXECUTION_UNCERTAIN");
+    } finally {
+      if (!finished) await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+
+    if (segmentBytes < 2) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
+    yield { type: "segment_end", index, total: segments.length };
+  }
+}
+
+/** Streams synthesized audio chunks from cosyvoice.preset, breeze.tts, or openai-compatible.speech. */
 export async function* streamSpeechSynthesis(
   deployment: Deployment,
   text: string,
   parameters: Record<string, Json>,
   context: AdapterContext,
+  extras?: TtsStreamExtras,
 ): AsyncGenerator<TtsStreamEvent> {
   if (deployment.adapter === "cosyvoice.preset") {
-    const segments = splitCosyvoiceText(text);
-    if (!segments.length) throw new ProviderError("INVALID_ADAPTER_INPUT");
+    const plan = resolveCosyvoicePlan(text, parameters, extras);
+    yield* streamPcmSegments(
+      plan.segments,
+      context,
+      (segment) => {
+        const req = buildCosyvoiceRequestInit(plan, segment, extras?.referenceAudio);
+        return providerFetch(deployment, context, req.path, req.init, TTS_SEGMENT_TIMEOUT_MS);
+      },
+      ["x-audio-sample-rate", "x-sample-rate"],
+    );
+    return;
+  }
 
-    const voiceId = String(parameters.voice ?? "warm-companion");
-    let sampleRate: number | null = null;
-    let totalPcmBytes = 0;
-    let seq = 0;
-
-    for (let index = 0; index < segments.length; index += 1) {
-      const segment = segments[index];
-      context.signal.throwIfAborted();
-      if (MAX_COSYVOICE_PCM_BYTES - totalPcmBytes < 2) {
-        throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
-      }
-
-      const response = await providerFetch(deployment, context, "/inference_preset_stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          tts_text: segment,
-          voice_id: voiceId,
-        }).toString(),
-      });
-
-      const rawRate = Number(response.headers.get("x-audio-sample-rate") ?? "24000");
-      const segmentRate =
-        Number.isInteger(rawRate) && rawRate >= 8000 && rawRate <= 96000 ? rawRate : 24000;
-      if (sampleRate === null) {
-        sampleRate = segmentRate;
-        yield {
-          type: "meta",
-          format: "pcm_s16le",
-          sampleRate,
-          channels: 1,
-          bitDepth: 16,
-          totalSegments: segments.length,
-        };
-      } else if (segmentRate !== sampleRate) {
-        await response.body?.cancel().catch(() => {});
-        throw new ProviderError("INVALID_PROVIDER_OUTPUT");
-      }
-
-      if (!response.body) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
-      yield { type: "segment_start", index, total: segments.length, text: segment };
-
-      const reader = response.body.getReader();
-      let carry: Buffer | null = null;
-      let segmentBytes = 0;
-      let finished = false;
-      try {
-        while (true) {
-          context.signal.throwIfAborted();
-          const { done, value } = await reader.read();
-          if (done) {
-            finished = true;
-            break;
-          }
-          if (!value || value.byteLength === 0) continue;
-          let buf = Buffer.from(value);
-          if (carry) {
-            buf = Buffer.concat([carry, buf]);
-            carry = null;
-          }
-          if (buf.byteLength % 2 !== 0) {
-            carry = Buffer.from([buf[buf.byteLength - 1]]);
-            buf = buf.subarray(0, buf.byteLength - 1);
-          }
-          if (buf.byteLength === 0) continue;
-          totalPcmBytes += buf.byteLength;
-          if (totalPcmBytes > MAX_COSYVOICE_PCM_BYTES) {
-            throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
-          }
-          segmentBytes += buf.byteLength;
-          seq += 1;
-          yield { type: "chunk", index, seq, data: buf };
-        }
-      } catch (error) {
-        if (error instanceof ProviderError) throw error;
-        context.signal.throwIfAborted();
-        throw new ProviderError("PROVIDER_EXECUTION_UNCERTAIN");
-      } finally {
-        if (!finished) await reader.cancel().catch(() => undefined);
-        reader.releaseLock();
-      }
-
-      if (segmentBytes < 2) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
-      yield { type: "segment_end", index, total: segments.length };
-    }
+  if (deployment.adapter === "breeze.tts") {
+    const plan = resolveBreezePlan(text, parameters, extras);
+    yield* streamPcmSegments(
+      plan.segments,
+      context,
+      (segment) =>
+        providerFetch(
+          deployment,
+          context,
+          "/v1/audio/speech",
+          {
+            method: "POST",
+            body: buildBreezeFormData(plan, segment, extras?.referenceAudio),
+          },
+          TTS_SEGMENT_TIMEOUT_MS,
+        ),
+      ["x-sample-rate", "x-audio-sample-rate"],
+    );
     return;
   }
 
@@ -990,69 +1282,157 @@ export const funasrBatchAdapter: ModelAdapter = {
   },
 };
 
+async function readTtsExtrasFromInputs(
+  inputs: Parameters<ModelAdapter["start"]>[1],
+  signal: AbortSignal,
+  maxRefBytes: number,
+): Promise<{ text: string; extras: TtsStreamExtras }> {
+  const textInput = inputs.find((item) => item.slot === "text");
+  if (textInput?.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
+  const instructionInput = inputs.find((item) => item.slot === "instruction");
+  const promptTextInput = inputs.find((item) => item.slot === "prompt_text");
+  const refTextInput = inputs.find((item) => item.slot === "ref_text");
+  const refAudioInput = inputs.find((item) => item.slot === "reference_audio");
+
+  const extras: TtsStreamExtras = {};
+  if (instructionInput) {
+    if (instructionInput.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
+    extras.instruction = instructionInput.text;
+  }
+  if (promptTextInput) {
+    if (promptTextInput.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
+    extras.promptText = promptTextInput.text;
+  }
+  if (refTextInput) {
+    if (refTextInput.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
+    extras.refText = refTextInput.text;
+  }
+  if (refAudioInput) {
+    if (refAudioInput.type !== "asset") throw new ProviderError("INVALID_ADAPTER_INPUT");
+    const bytes = await readStreamToBuffer(
+      refAudioInput.open(),
+      Math.min(refAudioInput.byteSize, maxRefBytes),
+      signal,
+    );
+    extras.referenceAudio = {
+      bytes,
+      filename: refAudioInput.filename,
+      mimeType: refAudioInput.mimeType,
+    };
+  }
+  return { text: textInput.text, extras };
+}
+
+async function emitPcmWavFromSegments(
+  segments: string[],
+  context: AdapterContext,
+  fetchSegment: (segment: string) => Promise<Response>,
+  sampleRateHeaders: string[],
+): Promise<void> {
+  let sampleRate: number | null = null;
+  const pcmSegments: Buffer[] = [];
+  let totalPcmBytes = 0;
+
+  for (const segment of segments) {
+    context.signal.throwIfAborted();
+    const remainingBytes = MAX_COSYVOICE_PCM_BYTES - totalPcmBytes;
+    if (remainingBytes < 2) throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
+
+    const response = await fetchSegment(segment);
+    let rawRateStr: string | null = null;
+    for (const h of sampleRateHeaders) {
+      const val = response.headers.get(h);
+      if (val) {
+        rawRateStr = val;
+        break;
+      }
+    }
+    const rawRate = Number(rawRateStr ?? "24000");
+    const segmentRate =
+      Number.isInteger(rawRate) && rawRate >= 8000 && rawRate <= 96000 ? rawRate : 24000;
+    if (sampleRate === null) {
+      sampleRate = segmentRate;
+    } else if (segmentRate !== sampleRate) {
+      await response.body?.cancel().catch(() => {});
+      throw new ProviderError("INVALID_PROVIDER_OUTPUT");
+    }
+
+    let pcm = await readBoundedBytes(response, remainingBytes);
+    if (pcm.byteLength < 2) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
+    // Align each segment to 16-bit samples so an odd-byte chunk cannot shift later audio.
+    if (pcm.byteLength % 2 !== 0) pcm = pcm.subarray(0, pcm.byteLength - 1);
+
+    pcmSegments.push(pcm);
+    totalPcmBytes += pcm.byteLength;
+  }
+
+  if (sampleRate === null || totalPcmBytes < 2) {
+    throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
+  }
+
+  const header = buildWavHeader(totalPcmBytes, sampleRate);
+  async function* wavStream(): AsyncGenerator<Uint8Array> {
+    yield header;
+    for (const chunk of pcmSegments) yield chunk;
+  }
+
+  await context.emit({
+    kind: "audio",
+    filename: "speech.wav",
+    mimeType: "audio/wav",
+    body: wavStream(),
+  });
+}
+
 export const cosyvoicePresetAdapter: ModelAdapter = {
   async start(deployment, inputs, parameters, context) {
-    const input = inputs.find((item) => item.slot === "text");
-    if (input?.type !== "text") throw new ProviderError("INVALID_ADAPTER_INPUT");
-
-    const segments = splitCosyvoiceText(input.text);
-    if (!segments.length) throw new ProviderError("INVALID_ADAPTER_INPUT");
-
-    const voiceId = String(parameters.voice ?? "warm-companion");
-    let sampleRate: number | null = null;
-    const pcmSegments: Buffer[] = [];
-    let totalPcmBytes = 0;
+    const { text, extras } = await readTtsExtrasFromInputs(
+      inputs,
+      context.signal,
+      20 * 1024 * 1024,
+    );
+    const plan = resolveCosyvoicePlan(text, parameters, extras);
 
     await context.progress("calling_model");
-    for (const segment of segments) {
-      context.signal.throwIfAborted();
-      const remainingBytes = MAX_COSYVOICE_PCM_BYTES - totalPcmBytes;
-      if (remainingBytes < 2) throw new ProviderError("PROVIDER_OUTPUT_TOO_LARGE");
+    await emitPcmWavFromSegments(
+      plan.segments,
+      context,
+      (segment) => {
+        const req = buildCosyvoiceRequestInit(plan, segment, extras.referenceAudio);
+        return providerFetch(deployment, context, req.path, req.init, TTS_SEGMENT_TIMEOUT_MS);
+      },
+      ["x-audio-sample-rate", "x-sample-rate"],
+    );
+    return { state: "completed", warnings: plan.warnings };
+  },
+};
 
-      const response = await providerFetch(deployment, context, "/inference_preset_stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          tts_text: segment,
-          voice_id: voiceId,
-        }).toString(),
-      });
+export const breezeTtsAdapter: ModelAdapter = {
+  async start(deployment, inputs, parameters, context) {
+    const { text, extras } = await readTtsExtrasFromInputs(
+      inputs,
+      context.signal,
+      25 * 1024 * 1024,
+    );
+    const plan = resolveBreezePlan(text, parameters, extras);
 
-      const rawRate = Number(response.headers.get("x-audio-sample-rate") ?? "24000");
-      const segmentRate =
-        Number.isInteger(rawRate) && rawRate >= 8000 && rawRate <= 96000 ? rawRate : 24000;
-      if (sampleRate === null) {
-        sampleRate = segmentRate;
-      } else if (segmentRate !== sampleRate) {
-        await response.body?.cancel().catch(() => {});
-        throw new ProviderError("INVALID_PROVIDER_OUTPUT");
-      }
-
-      let pcm = await readBoundedBytes(response, remainingBytes);
-      if (pcm.byteLength < 2) throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
-      // Align each segment to 16-bit samples so an odd-byte chunk cannot shift later audio.
-      if (pcm.byteLength % 2 !== 0) pcm = pcm.subarray(0, pcm.byteLength - 1);
-
-      pcmSegments.push(pcm);
-      totalPcmBytes += pcm.byteLength;
-    }
-
-    if (sampleRate === null || totalPcmBytes < 2) {
-      throw new ProviderError("EMPTY_PROVIDER_OUTPUT");
-    }
-
-    const header = buildWavHeader(totalPcmBytes, sampleRate);
-    async function* wavStream(): AsyncGenerator<Uint8Array> {
-      yield header;
-      for (const chunk of pcmSegments) yield chunk;
-    }
-
-    await context.emit({
-      kind: "audio",
-      filename: "speech.wav",
-      mimeType: "audio/wav",
-      body: wavStream(),
-    });
-    return { state: "completed", warnings: [] };
+    await context.progress("calling_model");
+    await emitPcmWavFromSegments(
+      plan.segments,
+      context,
+      (segment) =>
+        providerFetch(
+          deployment,
+          context,
+          "/v1/audio/speech",
+          {
+            method: "POST",
+            body: buildBreezeFormData(plan, segment, extras.referenceAudio),
+          },
+          TTS_SEGMENT_TIMEOUT_MS,
+        ),
+      ["x-sample-rate", "x-audio-sample-rate"],
+    );
+    return { state: "completed", warnings: plan.warnings };
   },
 };

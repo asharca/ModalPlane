@@ -141,6 +141,7 @@ describe("adapter descriptors", () => {
       ["funasr.batch", "audio.transcribe"],
       ["funasr.stream", "audio.transcribe"],
       ["cosyvoice.preset", "audio.synthesize"],
+      ["breeze.tts", "audio.synthesize"],
       ["anthropic.messages", "text.generate"],
       ["anthropic.vision", "image.describe"],
       ["gemini.generate", "text.generate"],
@@ -167,6 +168,30 @@ describe("adapter descriptors", () => {
     expect(() =>
       getDescriptor("gemini.image-generate").parameters.parse({ aspectRatio: "2:1" }),
     ).toThrow();
+    expect(getDescriptor("cosyvoice.preset").parameters.parse({})).toEqual({
+      mode: "auto",
+      voice: "warm-companion",
+      autoSegment: true,
+      maxSegmentUnits: 70,
+      warmup: false,
+    });
+    expect(() =>
+      getDescriptor("cosyvoice.preset").parameters.parse({ maxSegmentUnits: 10 }),
+    ).toThrow();
+    expect(getDescriptor("breeze.tts").parameters.parse({})).toEqual({
+      seed: 42,
+      maxNewTokens: 1500,
+      temperature: 0.9,
+      topP: 1,
+      topK: 0,
+      doSample: true,
+      repetitionPenalty: 1.1,
+      speaker: "S0",
+      autoSegment: true,
+      maxSegmentUnits: 160,
+    });
+    expect(() => getDescriptor("breeze.tts").parameters.parse({ cfgScale: 0 })).toThrow();
+    expect(() => getDescriptor("breeze.tts").parameters.parse({ topK: 500 })).toThrow();
   });
   it("rejects unknown adapters", () => expect(() => getDescriptor("unknown.adapter")).toThrow());
 });

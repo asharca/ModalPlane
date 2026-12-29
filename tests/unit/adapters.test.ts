@@ -1154,4 +1154,249 @@ describe("multimodal adapters", () => {
       expect(Buffer.concat(mp3Chunks).equals(TINY_MP3)).toBe(true);
     });
   });
+
+  describe("cosyvoice.preset full-parameter modes and breeze.tts", () => {
+    it("supports cosyvoice zero_shot, instruct, cross_lingual, customVoice, autoSegment=false, and warmup", async () => {
+      const captured: Array<{ url: string; body: string }> = [];
+      const srv = await startMockServer((req, body, res) => {
+        captured.push({ url: req.url ?? "", body: body.toString("utf8") });
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "x-audio-sample-rate": "24000",
+        });
+        res.end(Buffer.alloc(16, 0x33));
+      });
+      cleanups.push(srv.close);
+
+      const dep = makeDeployment("cosyvoice.preset", "audio.synthesize", srv.url);
+      const refInput = {
+        slot: "reference_audio",
+        type: "asset" as const,
+        assetId: randomUUID(),
+        filename: "ref.wav",
+        mimeType: "audio/wav",
+        byteSize: TINY_WAV.byteLength,
+        open: async function* () {
+          yield TINY_WAV;
+        },
+      };
+
+      const hPreset = makeHarness();
+      const presetStep = await getAdapter("cosyvoice.preset").start(
+        dep,
+        [
+          { slot: "text", type: "text", text: "你好。第二句也很短。" },
+          { slot: "instruction", type: "text", text: "开心一点" },
+        ],
+        {
+          mode: "preset",
+          voice: "steady-narrator",
+          customVoice: "my-custom-voice",
+          autoSegment: false,
+          warmup: true,
+        },
+        hPreset.context,
+      );
+      expect(presetStep.state).toBe("completed");
+      if (presetStep.state === "completed") {
+        expect(presetStep.warnings.length).toBeGreaterThan(0);
+      }
+      expect(captured[0].url).toBe("/inference_preset_stream");
+      expect(captured[0].body).toContain("voice_id=my-custom-voice");
+      expect(captured[0].body).toContain("warmup=true");
+
+      const hZero = makeHarness();
+      await getAdapter("cosyvoice.preset").start(
+        dep,
+        [
+          { slot: "text", type: "text", text: "零样本克隆测试。" },
+          { slot: "prompt_text", type: "text", text: "参考文本" },
+          refInput,
+        ],
+        { mode: "zero_shot" },
+        hZero.context,
+      );
+      expect(captured[1].url).toBe("/inference_zero_shot_stream");
+      expect(captured[1].body).toContain("You are a helpful assistant.<|endofprompt|>参考文本");
+      expect(captured[1].body).toContain('filename="ref.wav"');
+
+      const hInstruct = makeHarness();
+      await getAdapter("cosyvoice.preset").start(
+        dep,
+        [
+          { slot: "text", type: "text", text: "好少咯。" },
+          { slot: "instruction", type: "text", text: "请用广东话表达。" },
+          refInput,
+        ],
+        { mode: "instruct" },
+        hInstruct.context,
+      );
+      expect(captured[2].url).toBe("/inference_zero_shot_stream");
+      expect(captured[2].body).toContain(
+        "You are a helpful assistant. 请用广东话表达。<|endofprompt|>",
+      );
+
+      const hCross = makeHarness();
+      await getAdapter("cosyvoice.preset").start(
+        dep,
+        [{ slot: "text", type: "text", text: "[breath]你好" }, refInput],
+        { mode: "cross_lingual" },
+        hCross.context,
+      );
+      expect(captured[3].url).toBe("/inference_zero_shot_stream");
+      expect(captured[3].body).toContain("You are a helpful assistant.<|endofprompt|>");
+
+      await expect(
+        getAdapter("cosyvoice.preset").start(
+          dep,
+          [{ slot: "text", type: "text", text: "缺少参考音频" }],
+          { mode: "zero_shot" },
+          makeHarness().context,
+        ),
+      ).rejects.toMatchObject({ code: "INVALID_ADAPTER_INPUT" });
+    });
+
+    it("supports breeze.tts voice design, clone, direction, dual-CFG, event protection, and streaming", async () => {
+      const capturedBodies: string[] = [];
+      const srv = await startMockServer((req, body, res) => {
+        if (req.url === "/v1/audio/speech") {
+          capturedBodies.push(body.toString("utf8"));
+          res.writeHead(200, {
+            "Content-Type": "audio/pcm",
+            "x-sample-rate": "24000",
+          });
+          res.write(Buffer.from([0x10, 0x20, 0x30]));
+          setTimeout(() => res.end(Buffer.from([0x40, 0x50, 0x60])), 5);
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      cleanups.push(srv.close);
+
+      const dep = makeDeployment("breeze.tts", "audio.synthesize", srv.url);
+      const refInput = {
+        slot: "reference_audio",
+        type: "asset" as const,
+        assetId: randomUUID(),
+        filename: "ref.wav",
+        mimeType: "audio/wav",
+        byteSize: TINY_WAV.byteLength,
+        open: async function* () {
+          yield TINY_WAV;
+        },
+      };
+
+      // Voice Design (instruction without ref audio; defaults cfg_scale to 4)
+      const hDesign = makeHarness();
+      const designStep = await getAdapter("breeze.tts").start(
+        dep,
+        [
+          { slot: "text", type: "text", text: "[笑] 欢迎来到今晚的故事时间 (laugh)。" },
+          { slot: "instruction", type: "text", text: "温柔自信的年轻女性。" },
+        ],
+        {
+          seed: 7,
+          maxNewTokens: 800,
+          temperature: 0.85,
+          topP: 0.92,
+          topK: 40,
+          doSample: true,
+          repetitionPenalty: 1.15,
+          speaker: "S1",
+        },
+        hDesign.context,
+      );
+      expect(designStep.state).toBe("completed");
+      expect(capturedBodies[0]).toContain("cfg_scale");
+      expect(capturedBodies[0]).toContain("\r\n\r\n4\r\n");
+      expect(capturedBodies[0]).toContain("\r\n\r\n0.85\r\n");
+      expect(capturedBodies[0]).toContain("\r\n\r\n40\r\n");
+      expect(capturedBodies[0]).toContain("\r\n\r\nS1\r\n");
+      const designWav = hDesign.emitted[0].bytes;
+      expect(designWav.subarray(0, 4).toString("ascii")).toBe("RIFF");
+      expect(designWav.readUInt32LE(24)).toBe(24_000);
+      expect(designWav.subarray(44)).toEqual(Buffer.from([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]));
+
+      // Plain clone clamps cfgScale != 1 to 1 with warning
+      const hClone = makeHarness();
+      const cloneStep = await getAdapter("breeze.tts").start(
+        dep,
+        [
+          { slot: "text", type: "text", text: "克隆测试文本。" },
+          { slot: "ref_text", type: "text", text: "参考文本" },
+          refInput,
+        ],
+        { cfgScale: 4 },
+        hClone.context,
+      );
+      expect(cloneStep.state).toBe("completed");
+      if (cloneStep.state === "completed") expect(cloneStep.warnings.length).toBeGreaterThan(0);
+      expect(capturedBodies[1]).toContain("\r\n\r\n1\r\n");
+
+      // Voice Direction + Dual-CFG
+      const hDual = makeHarness();
+      await getAdapter("breeze.tts").start(
+        dep,
+        [
+          { slot: "text", type: "text", text: "双分支引导测试。" },
+          { slot: "instruction", type: "text", text: "低沉认真地说话。" },
+          { slot: "ref_text", type: "text", text: "参考文本" },
+          refInput,
+        ],
+        { guidanceScaleRef: 1.5, guidanceScaleIns: 2.5 },
+        hDual.context,
+      );
+      expect(capturedBodies[2]).toContain("guidance_scale_ref");
+      expect(capturedBodies[2]).toContain("1.5");
+      expect(capturedBodies[2]).toContain("guidance_scale_ins");
+      expect(capturedBodies[2]).toContain("2.5");
+
+      // Validation errors: unpaired ref_audio / ref_text and invalid dual-CFG
+      await expect(
+        getAdapter("breeze.tts").start(
+          dep,
+          [{ slot: "text", type: "text", text: "test" }, refInput],
+          {},
+          makeHarness().context,
+        ),
+      ).rejects.toMatchObject({ code: "INVALID_ADAPTER_INPUT" });
+
+      await expect(
+        getAdapter("breeze.tts").start(
+          dep,
+          [
+            { slot: "text", type: "text", text: "test" },
+            { slot: "instruction", type: "text", text: "calm" },
+          ],
+          { guidanceScaleRef: 1.5, guidanceScaleIns: 2.0 },
+          makeHarness().context,
+        ),
+      ).rejects.toMatchObject({ code: "INVALID_ADAPTER_INPUT" });
+
+      // Vocal events like (clears throat) are kept intact across segmentation
+      const parts = splitCosyvoiceText("(clears throat) Hello world! [笑] 这是一个测试。", {
+        maxUnits: 45,
+        maxChars: 120,
+      });
+      expect(parts.join(" ")).toContain("(clears throat)");
+      expect(parts.join(" ")).toContain("[笑]");
+
+      // Streaming breeze.tts preserves 16-bit alignment
+      const pcmOut: Buffer[] = [];
+      for await (const ev of streamSpeechSynthesis(
+        dep,
+        "你好世界",
+        { cfgScale: 4, temperature: 0.9 },
+        makeHarness().context,
+        { instruction: "清晰温和" },
+      )) {
+        if (ev.type === "chunk") {
+          expect(ev.data.byteLength % 2).toBe(0);
+          pcmOut.push(ev.data);
+        }
+      }
+      expect(Buffer.concat(pcmOut)).toEqual(Buffer.from([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]));
+    });
+  });
 });

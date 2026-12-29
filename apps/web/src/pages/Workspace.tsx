@@ -87,10 +87,24 @@ const parameterLabels: Record<string, string> = {
   maxTokens: "最大输出 Token",
   detail: "图像理解精度",
   language: "语言",
+  mode: "运行模式",
   voice: "音色",
+  customVoice: "自定义音色 ID（可选，覆盖预设）",
+  autoSegment: "长文本自动分句",
+  maxSegmentUnits: "单段长度预算（字权重）",
+  warmup: "预热请求",
+  cfgScale: "指令引导强度（CFG Scale）",
+  guidanceScaleRef: "参考音色引导强度（双分支 CFG）",
+  guidanceScaleIns: "风格指令引导强度（双分支 CFG）",
+  seed: "随机种子",
+  maxNewTokens: "最大生成帧数（12.5 帧/秒）",
+  topP: "Top-P 核采样",
+  topK: "Top-K 采样（0 为关闭）",
+  doSample: "随机采样（关闭为贪心）",
+  repetitionPenalty: "重复惩罚系数",
+  speaker: "说话人标签",
   speed: "语速",
   format: "音频格式",
-  mode: "流式识别模式",
   itn: "数字逆文本正则化",
   hotwords: "热词权重 JSON",
   size: "输出分辨率",
@@ -107,6 +121,23 @@ const parameterLabels: Record<string, string> = {
   imageAnalysis: "分析内嵌图片",
   startPage: "起始页码（从 0 开始）",
   endPage: "结束页码",
+};
+
+const enumOptionLabels: Record<string, Record<string, string>> = {
+  voice: {
+    "warm-companion": "标准女声 (warm-companion)",
+    "steady-narrator": "沉稳男声 (steady-narrator)",
+  },
+  mode: {
+    auto: "自动判断 (auto)",
+    preset: "预置音色 (preset)",
+    zero_shot: "零样本克隆 (zero_shot)",
+    instruct: "风格指令 (instruct)",
+    cross_lingual: "跨语种 / 细粒度 (cross_lingual)",
+    "2pass": "二遍流式 (2pass)",
+    online: "纯在线流式 (online)",
+    offline: "离线整段 (offline)",
+  },
 };
 
 function fits(slot: AssetSlot, mimeType: string | null, byteSize: number) {
@@ -874,6 +905,19 @@ export function Workspace() {
                 <RealtimeTtsBar
                   deploymentId={selected.id}
                   text={texts.text ?? ""}
+                  instruction={texts.instruction}
+                  promptText={texts.prompt_text}
+                  refText={texts.ref_text}
+                  hasReferenceAudio={Boolean(picks.reference_audio?.[0])}
+                  resolveReferenceAssetId={
+                    picks.reference_audio?.[0]
+                      ? async () => {
+                          const choice = picks.reference_audio[0];
+                          if (choice.kind === "asset") return choice.asset.id;
+                          return (await upload(choice.file)).id;
+                        }
+                      : undefined
+                  }
                   parameters={
                     Object.fromEntries(
                       Object.entries(parameters).filter(
@@ -986,13 +1030,16 @@ export function Workspace() {
                               <AnimatedSelectValue />
                             </AnimatedSelectTrigger>
                             <AnimatedSelectContent>
-                              {field.enum.map((opt) => (
-                                <AnimatedSelectItem
-                                  key={String(opt)}
-                                  value={String(opt)}
-                                  label={String(opt)}
-                                />
-                              ))}
+                              {field.enum.map((opt) => {
+                                const val = String(opt);
+                                return (
+                                  <AnimatedSelectItem
+                                    key={val}
+                                    value={val}
+                                    label={enumOptionLabels[name]?.[val] ?? val}
+                                  />
+                                );
+                              })}
                             </AnimatedSelectContent>
                           </AnimatedSelect>
                         </div>

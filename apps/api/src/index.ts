@@ -13,6 +13,7 @@ import { attachWebSocketServer } from "./ws.ts";
 const env = readEnvironment();
 const { db, pool } = connectDatabase(env.DATABASE_URL);
 const catalog = loadCatalog(env.MODELS_CONFIG, env.ENABLE_DEMO_ADAPTER);
+const storage = new LocalStorage(env.STORAGE_ROOT);
 const auth = createAuth(db, env);
 const limiter = new StreamLimiter(env.MAX_ACTIVE_TASKS_PER_USER);
 // Producer only: no maintenance, scheduling or schema migration in the API process.
@@ -22,7 +23,7 @@ const app = createApp({
   db,
   env,
   auth,
-  storage: new LocalStorage(env.STORAGE_ROOT),
+  storage,
   catalog,
   boss,
   limiter,
@@ -37,7 +38,7 @@ if (env.NODE_ENV === "production" || process.env.SERVE_WEB === "true") {
 const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT });
 if ("requestTimeout" in server) server.requestTimeout = 10 * 60 * 1000;
 if ("headersTimeout" in server) server.headersTimeout = 30_000;
-const wsServer = attachWebSocketServer(server, { db, env, auth, catalog, limiter });
+const wsServer = attachWebSocketServer(server, { db, env, auth, storage, catalog, limiter });
 console.info(`ModalPlane API listening on ${env.HOST}:${env.PORT}`);
 let closing = false;
 async function shutdown() {

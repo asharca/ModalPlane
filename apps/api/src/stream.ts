@@ -3,17 +3,20 @@ import {
   ProviderError,
   parseWavPcm,
   streamSpeechSynthesis,
+  type TtsStreamExtras,
   toWebSocketUrl,
   transcribeAudioBuffer,
 } from "@modalplane/adapters";
 import { getDescriptor } from "@modalplane/adapters/descriptors";
-import { DomainError, validateFilename } from "@modalplane/core";
+import { assertOwnedReadyAsset, DomainError, validateFilename } from "@modalplane/core";
 import type { AdapterContext, Deployment, Json } from "@modalplane/core/types";
 import type { Database } from "@modalplane/database";
+import { assets } from "@modalplane/database/schema";
 import { getDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import { resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
-import { detectMimeFromBuffer } from "@modalplane/storage";
+import { detectMimeFromBuffer, type LocalStorage } from "@modalplane/storage";
+import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import WebSocket from "ws";
@@ -51,7 +54,64 @@ const ttsStreamBodySchema = z.strictObject({
   text: z.string().min(1).max(32_000),
   parameters: z.record(z.string(), z.json()).default({}),
   format: z.enum(["sse", "binary"]).optional(),
+  instruction: z.string().max(2000).optional(),
+  promptText: z.string().max(2000).optional(),
+  refText: z.string().max(2000).optional(),
+  referenceAssetId: z.uuid().optional(),
 });
+
+export async function resolveTtsStreamExtras(
+  db: Database,
+  storage: LocalStorage | undefined,
+  deployment: Deployment,
+  ownerId: string,
+  input: {
+    instruction?: string;
+    promptText?: string;
+    refText?: string;
+    referenceAssetId?: string;
+  },
+): Promise<TtsStreamExtras> {
+  const extras: TtsStreamExtras = {};
+  if (input.instruction?.trim()) extras.instruction = input.instruction.trim();
+  if (input.promptText?.trim()) extras.promptText = input.promptText.trim();
+  if (input.refText?.trim()) extras.refText = input.refText.trim();
+
+  if (input.referenceAssetId) {
+    if (!storage) throw new DomainError("INVALID_REQUEST", 400);
+    const refSlot = deployment.inputs.find(
+      (slot) => slot.type === "asset" && slot.name === "reference_audio",
+    );
+    if (refSlot?.type !== "asset") {
+      throw new DomainError("INPUT_SLOT_UNKNOWN", 400);
+    }
+    const [asset] = await db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, input.referenceAssetId), eq(assets.ownerId, ownerId)));
+    assertOwnedReadyAsset(asset, ownerId);
+    if (!asset) throw new DomainError("ASSET_NOT_FOUND", 404);
+    if (!asset.mimeType || !refSlot.mimeTypes.includes(asset.mimeType)) {
+      throw new DomainError("FILE_TYPE_NOT_SUPPORTED", 400);
+    }
+    if (asset.byteSize > refSlot.maxBytes) {
+      throw new DomainError("MODEL_FILE_LIMIT_EXCEEDED", 400);
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of storage.read(asset.storageKey)) {
+      total += chunk.byteLength;
+      if (total > refSlot.maxBytes) throw new DomainError("MODEL_FILE_LIMIT_EXCEEDED", 400);
+      chunks.push(Buffer.from(chunk));
+    }
+    extras.referenceAudio = {
+      bytes: Buffer.concat(chunks),
+      filename: asset.filename,
+      mimeType: asset.mimeType,
+    };
+  }
+  return extras;
+}
 
 function formatSseEvent(event: string, data: unknown): Uint8Array {
   return new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -315,11 +375,13 @@ async function streamFunAsrSse(
 export function createStreamRoutes({
   db,
   env,
+  storage,
   catalog,
   limiter,
 }: {
   db: Database;
   env: Environment;
+  storage?: LocalStorage;
   catalog: Map<string, Deployment>;
   limiter: StreamLimiter;
 }) {
@@ -349,6 +411,7 @@ export function createStreamRoutes({
     const parameters = getDescriptor(deployment.adapter).parameters.parse(
       body.parameters,
     ) as Record<string, Json>;
+    const extras = await resolveTtsStreamExtras(db, storage, deployment, c.get("ownerId"), body);
 
     const wantBinary =
       body.format === "binary" ||
@@ -368,7 +431,7 @@ export function createStreamRoutes({
     const context = makeStreamContext(deployment, env, controller.signal);
 
     if (wantBinary) {
-      const gen = streamSpeechSynthesis(deployment, body.text, parameters, context);
+      const gen = streamSpeechSynthesis(deployment, body.text, parameters, context, extras);
       let firstMeta: Extract<
         Awaited<ReturnType<typeof gen.next>>["value"],
         { type: "meta" }
@@ -433,7 +496,13 @@ export function createStreamRoutes({
     return createSseResponse(cleanupSignal, controller, async (emit) => {
       let totalBytes = 0;
       let totalSegments = 0;
-      for await (const event of streamSpeechSynthesis(deployment, body.text, parameters, context)) {
+      for await (const event of streamSpeechSynthesis(
+        deployment,
+        body.text,
+        parameters,
+        context,
+        extras,
+      )) {
         if (event.type === "meta") {
           totalSegments = event.totalSegments;
           emit("meta", {

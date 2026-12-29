@@ -1144,6 +1144,50 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
                 text: { type: "string", minLength: 1, maxLength: 32000 },
                 parameters: { type: "object", additionalProperties: true },
                 format: { type: "string", enum: ["sse", "binary"] },
+                instruction: {
+                  type: "string",
+                  maxLength: 2000,
+                  description: t(
+                    {
+                      zh: "可选：音色设计或风格语气指令（支持 Breeze-TTS 2 与 CosyVoice 3 Instruct）。",
+                      en: "Optional voice design or delivery instruction (Breeze-TTS 2 / CosyVoice 3 Instruct).",
+                    },
+                    lang,
+                  ),
+                },
+                promptText: {
+                  type: "string",
+                  maxLength: 2000,
+                  description: t(
+                    {
+                      zh: "可选：CosyVoice 3 零样本参考音频文字稿。",
+                      en: "Optional transcript for CosyVoice 3 zero-shot reference audio.",
+                    },
+                    lang,
+                  ),
+                },
+                refText: {
+                  type: "string",
+                  maxLength: 2000,
+                  description: t(
+                    {
+                      zh: "可选：Breeze-TTS 2 参考音频文字稿（需与 referenceAssetId 成对提供）。",
+                      en: "Optional transcript for Breeze-TTS 2 reference audio (paired with referenceAssetId).",
+                    },
+                    lang,
+                  ),
+                },
+                referenceAssetId: {
+                  type: "string",
+                  format: "uuid",
+                  description: t(
+                    {
+                      zh: "可选：当前用户已就绪的参考音频资产 ID（音色克隆 / 风格指令）。",
+                      en: "Optional ready reference audio asset UUID owned by the caller.",
+                    },
+                    lang,
+                  ),
+                },
               },
             }),
           },

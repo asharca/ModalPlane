@@ -89,6 +89,8 @@ const messages: Record<string, string> = {
   UPSTREAM_MCP_FAILED: "调用上游平台 MCP 接口失败，请确认授权有效或稍后重试。",
   STREAMING_NOT_SUPPORTED: "当前模型部署不支持流式传输接口。",
   RATE_LIMIT_EXCEEDED: "请求过于频繁，请稍后重试。",
+  INVALID_ADAPTER_INPUT:
+    "输入组合不符合当前模型模式要求（例如参考音频与文字稿需成对提供、指令模式需填写风格指令或双分支 CFG 需同时提供参考音频和指令）。",
   CANNOT_DEMOTE_SELF: "不能取消当前登录账号自身的管理员权限。",
   LAST_ADMIN_PROTECTED: "系统至少需要保留一位管理员，无法降级最后一位管理员。",
 };

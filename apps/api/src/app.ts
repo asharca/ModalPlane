@@ -456,7 +456,10 @@ export function createApp({ db, auth, env, storage, catalog, boss, limiter }: De
     return c.body(null, 204);
   });
 
-  app.route("/api/v1/stream", createStreamRoutes({ db, env, catalog, limiter: streamLimiter }));
+  app.route(
+    "/api/v1/stream",
+    createStreamRoutes({ db, env, storage, catalog, limiter: streamLimiter }),
+  );
   app.route("/api/v1/admin", createAdminRoutes({ db, env, storage, boss, staticCatalog: catalog }));
 
   app.onError((error, c) => {

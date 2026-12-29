@@ -1,6 +1,7 @@
 import type { ModelAdapter } from "@modalplane/core/types";
 import { anthropicMessagesAdapter, anthropicVisionAdapter } from "./anthropic.ts";
 import {
+  breezeTtsAdapter,
   cosyvoicePresetAdapter,
   funasrBatchAdapter,
   funasrStreamAdapter,
@@ -31,6 +32,7 @@ export {
   splitCosyvoiceText,
   streamSpeechSynthesis,
   type TtsStreamEvent,
+  type TtsStreamExtras,
   toWebSocketUrl,
   transcribeAudioBuffer,
 } from "./compatible-audio.ts";
@@ -53,6 +55,7 @@ const adapters: Record<string, ModelAdapter> = {
   "funasr.batch": funasrBatchAdapter,
   "funasr.stream": funasrStreamAdapter,
   "cosyvoice.preset": cosyvoicePresetAdapter,
+  "breeze.tts": breezeTtsAdapter,
   "anthropic.messages": anthropicMessagesAdapter,
   "anthropic.vision": anthropicVisionAdapter,
   "gemini.generate": geminiGenerateAdapter,

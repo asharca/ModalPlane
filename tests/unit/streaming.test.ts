@@ -85,6 +85,17 @@ describe("SSE and WebSocket streaming endpoints", () => {
         setTimeout(() => res.end(pcm.subarray(641)), 5);
         return;
       }
+      if (req.method === "POST" && req.url === "/v1/audio/speech") {
+        const raw = body.toString("utf8");
+        res.writeHead(200, {
+          "Content-Type": "audio/pcm",
+          "x-sample-rate": "24000",
+        });
+        const pcm = makeSinePcm(24_000, raw.includes("instruction") ? 120 : 80);
+        res.write(pcm.subarray(0, 321)); // odd split
+        setTimeout(() => res.end(pcm.subarray(321)), 5);
+        return;
+      }
       if (req.method === "POST" && req.url === "/transcribe") {
         asrCalls += 1;
         res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
@@ -129,6 +140,17 @@ describe("SSE and WebSocket streaming endpoints", () => {
           adapter: "cosyvoice.preset",
           model: "cosyvoice",
           revision: "1",
+          locality: "local",
+          enabled: true,
+          baseUrl: mockHttp.url,
+          apiKeyEnv: "MOCK_LOCAL_KEY",
+        },
+        {
+          id: "tts-breeze",
+          name: "Breeze TTS 2",
+          adapter: "breeze.tts",
+          model: "Breeze-TTS-2",
+          revision: "2.0",
           locality: "local",
           enabled: true,
           baseUrl: mockHttp.url,
@@ -241,6 +263,74 @@ describe("SSE and WebSocket streaming endpoints", () => {
       ready: ["最后一段"],
       rest: "",
     });
+  });
+
+  it("streams breeze.tts over SSE and WebSocket with instruction and parameters", async () => {
+    const sseRes = await fetch(`${apiUrl}/api/v1/stream/tts`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer mp_valid_test_key",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        deploymentId: "tts-breeze",
+        text: "[笑] 你好，这是 Breeze 流式测试。",
+        instruction: "温柔清晰的年轻女声。",
+        parameters: { cfgScale: 4, temperature: 0.85, seed: 123 },
+      }),
+    });
+    expect(sseRes.status).toBe(200);
+    const events = parseSse(await sseRes.text());
+    expect(events[0].event).toBe("meta");
+    expect(events[0].data.format).toBe("pcm_s16le");
+    expect(events.some((e) => e.event === "audio")).toBe(true);
+    expect(events.at(-1)?.event).toBe("done");
+
+    const wsResult = await new Promise<{ gotMeta: boolean; bytes: number; gotDone: boolean }>(
+      (resolve, reject) => {
+        const ws = new WebSocket(`${wsBase}/api/v1/ws/tts`, {
+          headers: { Authorization: "Bearer mp_valid_test_key" },
+        });
+        let gotMeta = false;
+        let bytes = 0;
+        let gotDone = false;
+        ws.on("open", () => {
+          ws.send(
+            JSON.stringify({
+              type: "start",
+              deploymentId: "tts-breeze",
+              instruction: "温暖自然。",
+              parameters: { cfgScale: 4, topP: 0.95 },
+            }),
+          );
+        });
+        ws.on("message", (data, isBinary) => {
+          if (isBinary) {
+            const buf = data as Buffer;
+            expect(buf.byteLength % 2).toBe(0);
+            bytes += buf.byteLength;
+            return;
+          }
+          const msg = JSON.parse(data.toString()) as { type: string };
+          if (msg.type === "ready") {
+            ws.send(JSON.stringify({ type: "text", text: "你好，Breeze WebSocket。" }));
+            ws.send(JSON.stringify({ type: "end" }));
+          } else if (msg.type === "audio_meta") {
+            gotMeta = true;
+          } else if (msg.type === "done") {
+            gotDone = true;
+            ws.close();
+          } else if (msg.type === "error") {
+            reject(new Error(data.toString()));
+          }
+        });
+        ws.on("error", reject);
+        ws.on("close", () => resolve({ gotMeta, bytes, gotDone }));
+      },
+    );
+    expect(wsResult.gotMeta).toBe(true);
+    expect(wsResult.bytes).toBeGreaterThan(0);
+    expect(wsResult.gotDone).toBe(true);
   });
 
   it("streams TTS over SSE and raw binary PCM", async () => {

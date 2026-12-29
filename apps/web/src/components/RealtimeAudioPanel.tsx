@@ -77,11 +77,21 @@ function streamErrorLabel(code: string | undefined): string {
 export function RealtimeTtsBar({
   deploymentId,
   text,
+  instruction,
+  promptText,
+  refText,
+  hasReferenceAudio,
+  resolveReferenceAssetId,
   parameters,
   disabled,
 }: {
   deploymentId: string;
   text: string;
+  instruction?: string;
+  promptText?: string;
+  refText?: string;
+  hasReferenceAudio?: boolean;
+  resolveReferenceAssetId?: () => Promise<string>;
   parameters: Record<string, Json>;
   disabled?: boolean;
 }) {
@@ -179,7 +189,7 @@ export function RealtimeTtsBar({
     nextPlayTimeRef.current = startAt + buffer.duration;
   };
 
-  const startStreaming = () => {
+  const startStreaming = async () => {
     const trimmed = text.trim();
     if (!trimmed) {
       toast.error("请先输入朗读文本");
@@ -197,6 +207,19 @@ export function RealtimeTtsBar({
     sampleRateRef.current = 24_000;
     setStatus("connecting");
 
+    let referenceAssetId: string | undefined;
+    if (hasReferenceAudio && resolveReferenceAssetId) {
+      try {
+        referenceAssetId = await resolveReferenceAssetId();
+      } catch (err) {
+        const desc = err instanceof Error ? err.message : "参考音频上传失败，请重试。";
+        setErrorText(desc);
+        setStatus("error");
+        toast.error("参考音频准备失败", desc);
+        return;
+      }
+    }
+
     const ctx = new AudioContext();
     audioCtxRef.current = ctx;
     nextPlayTimeRef.current = ctx.currentTime;
@@ -208,7 +231,16 @@ export function RealtimeTtsBar({
     wsRef.current = ws;
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "start", deploymentId, parameters }));
+      const startPayload: Record<string, unknown> = {
+        type: "start",
+        deploymentId,
+        parameters,
+      };
+      if (instruction?.trim()) startPayload.instruction = instruction.trim();
+      if (promptText?.trim()) startPayload.promptText = promptText.trim();
+      if (refText?.trim()) startPayload.refText = refText.trim();
+      if (referenceAssetId) startPayload.referenceAssetId = referenceAssetId;
+      ws.send(JSON.stringify(startPayload));
     };
 
     ws.onmessage = (event) => {

@@ -32,7 +32,8 @@
   - `funasr.stream`（`audio.transcribe`）：FunASR 原生 WebSocket（`2pass` / `online` / `offline`）实时流式转写；
   - `openai-compatible.audio-chat`（`audio.describe`）：音频多模态理解；
   - `openai-compatible.speech`（`audio.synthesize`）：WAV / MP3 语音合成（支持 SSE / WS 流式输出）；
-  - `cosyvoice.preset`（`audio.synthesize`）：CosyVoice 预置音色语音合成（`POST /inference_preset_stream`，支持长文本自动分句、采样率一致性校验、16-bit PCM 拼接与 SSE / 二进制 / WS 实时流式播报）；
+  - `cosyvoice.preset`（`audio.synthesize`）：CosyVoice 3 全模式语音合成（`preset` 预置音色、`zero_shot` 零样本克隆、`instruct` 方言/情绪/语速指令、`cross_lingual` 跨语种与细粒度标签控制，支持长文本自动分句、自定义音色 ID、`warmup` 预热、采样率校验、16-bit PCM 拼接与 SSE / WS 实时流式播报）；
+  - `breeze.tts`（`audio.synthesize`）：Breeze-TTS 2 全参数语音合成（Voice Design 自然语言音色设计、Voice Clone 参考音频克隆、Voice Direction 参考音频+指令控语气、行内 `[笑]`/`(laugh)` 副语言事件，支持单/双分支 CFG、`seed`、`maxNewTokens`、`temperature`、`topP`、`topK`、`doSample`、`repetitionPenalty`、`speaker` 与 SSE / WS 实时流式播报）；
   - `openai-compatible.video-frames`（`video.describe`）：基于 `ffmpeg`/`ffprobe` 隔离抽帧的视频理解；
   - `openai-compatible.video-generate`（`video.generate`）：异步远端视频生成（`waiting`/`resume` 轮询）；
   - `demo.echo`（`system.echo`）：仅通过 `ENABLE_DEMO_ADAPTER=true` 启用的非 AI 链路测试适配器。
