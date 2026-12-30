@@ -29,8 +29,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Resolve bootstrap lock or honor existing lock
-        run: node scripts/install.mjs
+          cache: 'pnpm'
+      - name: Install dependencies and ffmpeg
+        run: |
+          ff_pid=""
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            (
+              sudo apt-get update -qq -o Acquire::Languages=none &&
+              sudo apt-get install -y -qq --no-install-recommends ffmpeg
+            ) > /tmp/ffmpeg-install.log 2>&1 &
+            ff_pid=$!
+          fi
+          node scripts/install.mjs
+          if [ -n "$ff_pid" ] && ! wait "$ff_pid"; then
+            cat /tmp/ffmpeg-install.log
+            exit 1
+          fi
       - name: Preserve resolved dependency lock
         if: always()
         uses: actions/upload-artifact@v4
