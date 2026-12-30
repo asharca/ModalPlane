@@ -349,7 +349,7 @@ export function AdminLayout() {
   if (!isAdmin) {
     return (
       <main id="main-content" className="mx-auto max-w-2xl p-6 sm:p-10">
-        <Card>
+        <Card className="mp-surface-elevated">
           <CardContent className="pt-6">
             <div className="mb-2 flex justify-center text-accent">
               <ShieldAlert className="size-7" />

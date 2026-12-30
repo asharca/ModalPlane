@@ -269,7 +269,7 @@ export function Keys() {
         </a>
       </PageHeading>
 
-      <Card className="gap-0 py-0">
+      <Card className="mp-surface-elevated gap-0 py-0">
         <CardHeader className="border-b border-border py-4">
           <div className="space-y-0.5">
             <CardTitle className="flex items-center gap-2 text-sm">
@@ -364,7 +364,7 @@ export function Keys() {
 
       {keysQuery.error && <ErrorNotice error={keysQuery.error} />}
 
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card className="mp-surface-elevated gap-0 overflow-hidden py-0">
         <CardHeader className="flex flex-row items-center justify-between border-b border-border py-3.5">
           <CardTitle className="text-sm">已签发密钥（{keys.length}）</CardTitle>
           <span className="text-[11px] text-muted-foreground">单用户上限 50 枚</span>
@@ -431,7 +431,7 @@ export function Keys() {
         </CardContent>
       </Card>
 
-      <Card className="gap-0 py-0">
+      <Card className="mp-surface-elevated gap-0 py-0">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border py-4">
           <div className="space-y-0.5">
             <CardTitle className="flex items-center gap-2 text-sm">

@@ -1,9 +1,29 @@
-import { Blocks, Database, ShieldCheck, Terminal, Workflow } from "lucide-react";
+import { ArrowRight, Blocks, Database, ShieldCheck, Terminal, Workflow } from "lucide-react";
 import { PageHeading, RouterButtonLink } from "@/components/common.tsx";
 import { Alert, AlertContent, AlertDescription, AlertIcon } from "@/components/motion/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/motion/card";
 import { formatBytes, formatQuotaBytes, formatQuotaCount } from "@/lib/api.ts";
 import { useUser } from "@/lib/user.ts";
+
+function QuotaBar({ used, max }: { used: number; max: number | null }) {
+  if (max === null) {
+    return (
+      <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-accent">
+        <div className="h-1 flex-1 rounded-full bg-muted" />
+        <span>不限配额</span>
+      </div>
+    );
+  }
+  const pct = Math.min(100, Math.round((used / Math.max(1, max)) * 100));
+  return (
+    <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+      <div
+        className="h-full rounded-full bg-accent transition-[width]"
+        style={{ width: `${Math.max(used > 0 ? 3 : 0, pct)}%` }}
+      />
+    </div>
+  );
+}
 
 export function Settings() {
   const user = useUser();
@@ -16,12 +36,38 @@ export function Settings() {
         detail="支持数据库在线管理模型连接与部署（AES-256-GCM 加密凭据），也兼容服务端只读配置文件 config/models.local.json。"
       >
         {user.role === "admin" && (
-          <RouterButtonLink to="/admin/models">打开管理员模型配置</RouterButtonLink>
+          <RouterButtonLink to="/admin/models" variant="primary">
+            打开管理员模型配置
+          </RouterButtonLink>
         )}
       </PageHeading>
 
+      <Card className="mp-featured-card rounded-2xl border py-5">
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
+                开源社区版 · Apache-2.0 自托管
+              </span>
+              <span className="text-xs text-muted-foreground">当前版本方案</span>
+            </div>
+            <p className="text-sm font-semibold text-foreground">
+              已启用完整多模态核心能力与 BYOK 自带模型密钥（零加价）
+            </p>
+            <p className="text-xs text-muted-foreground">
+              若团队需要托管高可用控制面、更高流式语音并发、100 GB+ 存储或离线私有化
+              SLA，可对比专业版与企业版。
+            </p>
+          </div>
+          <RouterButtonLink to="/pricing" variant="primary">
+            对比专业版与企业版
+            <ArrowRight className="size-3.5" />
+          </RouterButtonLink>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card size="compact">
+        <Card size="compact" className="mp-surface-elevated">
           <CardHeader className="pb-1">
             <CardTitle className="text-xs text-muted-foreground">当前账户</CardTitle>
           </CardHeader>
@@ -32,7 +78,7 @@ export function Settings() {
             </div>
           </CardContent>
         </Card>
-        <Card size="compact">
+        <Card size="compact" className="mp-surface-elevated">
           <CardHeader className="pb-1">
             <CardTitle className="text-xs text-muted-foreground">活跃任务配额</CardTitle>
           </CardHeader>
@@ -40,9 +86,10 @@ export function Settings() {
             <div className="text-lg font-semibold tabular-nums text-foreground">
               {user.quotas.activeTasks} / {formatQuotaCount(user.quotas.maxActiveTasks)}
             </div>
+            <QuotaBar used={user.quotas.activeTasks} max={user.quotas.maxActiveTasks} />
           </CardContent>
         </Card>
-        <Card size="compact">
+        <Card size="compact" className="mp-surface-elevated">
           <CardHeader className="pb-1">
             <CardTitle className="text-xs text-muted-foreground">资产数量配额</CardTitle>
           </CardHeader>
@@ -50,9 +97,10 @@ export function Settings() {
             <div className="text-lg font-semibold tabular-nums text-foreground">
               {user.quotas.assetCount} / {formatQuotaCount(user.quotas.maxAssets)}
             </div>
+            <QuotaBar used={user.quotas.assetCount} max={user.quotas.maxAssets} />
           </CardContent>
         </Card>
-        <Card size="compact">
+        <Card size="compact" className="mp-surface-elevated">
           <CardHeader className="pb-1">
             <CardTitle className="text-xs text-muted-foreground">存储空间配额</CardTitle>
           </CardHeader>
@@ -61,7 +109,8 @@ export function Settings() {
               {formatBytes(user.quotas.storageBytes)} /{" "}
               {formatQuotaBytes(user.quotas.maxStorageBytes)}
             </div>
-            <div className="text-[11px] text-muted-foreground tabular-nums">
+            <QuotaBar used={user.quotas.storageBytes} max={user.quotas.maxStorageBytes} />
+            <div className="pt-1 text-[11px] text-muted-foreground tabular-nums">
               单文件上限 {formatQuotaBytes(user.quotas.maxUploadBytes)}
             </div>
           </CardContent>
@@ -69,7 +118,7 @@ export function Settings() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Card className="gap-4 py-5">
+        <Card className="mp-surface-elevated gap-4 py-5">
           <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Database className="size-5 text-accent" />
             <CardTitle className="text-sm">方式一：管理员在线管理（推荐）</CardTitle>
@@ -86,7 +135,7 @@ export function Settings() {
           </CardContent>
         </Card>
 
-        <Card className="gap-4 py-5">
+        <Card className="mp-surface-elevated gap-4 py-5">
           <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Terminal className="size-5 text-accent" />
             <CardTitle className="text-sm">方式二：静态配置 config/models.local.json</CardTitle>
@@ -110,7 +159,7 @@ export function Settings() {
           </CardContent>
         </Card>
 
-        <Card className="gap-4 py-5">
+        <Card className="mp-surface-elevated gap-4 py-5">
           <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Blocks className="size-5 text-accent" />
             <CardTitle className="text-sm">支持的统一多模态适配器</CardTitle>
@@ -135,7 +184,7 @@ export function Settings() {
           </CardContent>
         </Card>
 
-        <Card className="gap-4 py-5">
+        <Card className="mp-surface-elevated gap-4 py-5">
           <CardHeader className="flex flex-row items-center gap-2.5 pb-0">
             <Workflow className="size-5 text-accent" />
             <CardTitle className="text-sm">执行队列与安全边界</CardTitle>

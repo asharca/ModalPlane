@@ -267,7 +267,7 @@ export function Assets() {
       ) : query.error ? (
         <ErrorNotice error={query.error} />
       ) : !items.length ? (
-        <Card>
+        <Card className="mp-surface-elevated">
           <CardContent>
             <Empty
               title="没有匹配的文件资产"
@@ -291,7 +291,7 @@ export function Assets() {
               <Card
                 key={asset.id}
                 size="compact"
-                className="flex flex-col gap-0 overflow-hidden py-0"
+                className="mp-surface-elevated flex flex-col gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong"
               >
                 <div className="relative flex h-36 items-center justify-center overflow-hidden border-b border-border bg-muted/40">
                   {isImg ? (
@@ -379,7 +379,7 @@ export function Assets() {
           })}
         </div>
       ) : (
-        <Card className="gap-0 overflow-hidden py-0">
+        <Card className="mp-surface-elevated gap-0 overflow-hidden py-0">
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">

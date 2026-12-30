@@ -104,7 +104,7 @@ export function Empty({
 }) {
   return (
     <div className="flex min-h-64 flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-      <div className="grid size-11 place-items-center rounded-2xl border border-border bg-muted/60 text-lg text-accent">
+      <div className="grid size-12 place-items-center rounded-2xl border border-accent/25 bg-accent/8 text-lg text-accent shadow-[0_0_24px_-10px_var(--accent)]">
         ◇
       </div>
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
@@ -133,7 +133,8 @@ export function PageHeading({
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
       <div className="min-w-0">
-        <div className="mb-2 text-[10px] font-semibold tracking-[0.18em] text-accent uppercase">
+        <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent/8 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.16em] text-accent uppercase">
+          <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
           {eyebrow}
         </div>
         <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -271,16 +272,25 @@ export function RouterButtonLink({
   to,
   children,
   className,
+  variant = "secondary",
 }: {
   to: string;
   children: ReactNode;
   className?: string;
+  variant?: "secondary" | "primary" | "ghost";
 }) {
+  const variantClass =
+    variant === "primary"
+      ? "border border-transparent bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+      : variant === "ghost"
+        ? "border border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+        : "border border-border bg-card text-foreground shadow-[0_1px_2px_0_rgb(0_0_0_/_0.04)] hover:border-border-strong hover:bg-muted/50";
   return (
     <Link
       to={to}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-muted/50",
+        "inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        variantClass,
         className,
       )}
     >

@@ -14,9 +14,11 @@ import { AdminTaskDetail } from "@/pages/AdminTaskDetail.tsx";
 import { AdminTasks } from "@/pages/AdminTasks.tsx";
 import { AdminUsers } from "@/pages/AdminUsers.tsx";
 import { Assets } from "@/pages/Assets.tsx";
+import { Home } from "@/pages/Home.tsx";
 import { Keys } from "@/pages/Keys.tsx";
 import { Login } from "@/pages/Login.tsx";
 import { Models } from "@/pages/Models.tsx";
+import { Pricing } from "@/pages/Pricing.tsx";
 import { Settings } from "@/pages/Settings.tsx";
 import { TaskDetail } from "@/pages/TaskDetail.tsx";
 import { Tasks } from "@/pages/Tasks.tsx";
@@ -55,10 +57,11 @@ export function App() {
         跳到主要内容
       </a>
       <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/pricing" element={<Pricing />} />
         <Route path="/login" element={<Login />} />
         <Route element={<Authenticated />}>
           <Route element={<Layout />}>
-            <Route index element={<Navigate to="/workspace" replace />} />
             <Route path="/workspace" element={<Workspace />} />
             <Route path="/models" element={<Models />} />
             <Route path="/tasks" element={<Tasks />} />
@@ -66,7 +69,6 @@ export function App() {
             <Route path="/assets" element={<Assets />} />
             <Route path="/keys" element={<Keys />} />
             <Route path="/settings" element={<Settings />} />
-            <Route path="*" element={<Navigate to="/workspace" replace />} />
           </Route>
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<Navigate to="/admin/tasks" replace />} />
@@ -78,6 +80,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/admin/tasks" replace />} />
           </Route>
         </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );

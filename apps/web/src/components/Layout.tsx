@@ -6,7 +6,9 @@ import {
   BookOpen,
   Boxes,
   Command,
+  CreditCard,
   FolderOpen,
+  Globe,
   KeyRound,
   ListChecks,
   LogOut,
@@ -19,7 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/BrandMark.tsx";
 import { AnimatedSidebarTrigger, useAnimatedSidebar } from "@/components/motion/animated-sidebar";
 import { Button } from "@/components/motion/button";
@@ -128,6 +130,18 @@ function SidebarFooterContent({
         ))}
       {!compact && (
         <div className="rounded-lg border border-border/60 bg-background/60 px-2.5 py-2">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-600 dark:text-emerald-300">
+              社区开源版
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate("/pricing")}
+              className="text-[10px] font-medium text-accent transition-colors hover:underline"
+            >
+              查看方案
+            </button>
+          </div>
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
             <span>存储空间</span>
             <span className="tabular-nums">
@@ -236,6 +250,28 @@ function SidebarFooterContent({
           >
             <Settings2 className="size-3.5 shrink-0 text-muted-foreground" />
             部署与账户配额
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onNavigate("/pricing");
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
+          >
+            <CreditCard className="size-3.5 shrink-0 text-muted-foreground" />
+            定价与版本方案
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onNavigate("/");
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
+          >
+            <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+            返回产品首页
           </button>
           <button
             type="button"
@@ -447,6 +483,20 @@ export function Layout() {
         onSelect: () => navigate("/settings"),
       },
       {
+        id: "nav-home",
+        label: "产品官网首页",
+        group: "页面导航",
+        icon: Globe,
+        onSelect: () => navigate("/"),
+      },
+      {
+        id: "nav-pricing",
+        label: "定价与版本方案",
+        group: "页面导航",
+        icon: CreditCard,
+        onSelect: () => navigate("/pricing"),
+      },
+      {
         id: "action-theme",
         label: theme === "dark" ? "切换到浅色主题" : "切换到深色主题",
         group: "快捷操作",
@@ -520,8 +570,20 @@ export function Layout() {
         }
         footer={
           <div className="flex h-8 items-center justify-between gap-2 border-t border-border/50 px-5 text-[11px] text-muted-foreground">
-            <span>ModalPlane · 统一多模态任务平台</span>
-            <span className="hidden sm:inline">能力即数据 · 私有资产隔离</span>
+            <span>ModalPlane · Apache-2.0 统一多模态平台</span>
+            <div className="hidden items-center gap-3 sm:flex">
+              <Link to="/pricing" className="transition-colors hover:text-foreground">
+                定价与方案
+              </Link>
+              <a
+                href="/docs?lang=zh"
+                target="_blank"
+                rel="noreferrer"
+                className="transition-colors hover:text-foreground"
+              >
+                API 文档
+              </a>
+            </div>
           </div>
         }
       >

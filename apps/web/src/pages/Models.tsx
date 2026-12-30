@@ -114,7 +114,10 @@ export function Models() {
           {items.map((model) => {
             const meta = operationMeta(model.operation, query.data?.items ?? []);
             return (
-              <Card key={model.id} className="flex flex-col gap-0 py-0">
+              <Card
+                key={model.id}
+                className="mp-surface-elevated flex flex-col gap-0 py-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong"
+              >
                 <CardHeader className="space-y-3 border-b border-border py-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="grid size-10 place-items-center rounded-xl border border-border bg-muted/50 text-accent">

@@ -1,16 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ArrowRight,
   AudioLines,
   FileText,
   Film,
   Image as ImageIcon,
   KeyRound,
+  Lock,
   MessageSquareText,
+  ShieldCheck,
+  Terminal,
 } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/BrandMark.tsx";
 import { ErrorNotice, Loading } from "@/components/common.tsx";
 import { Button } from "@/components/motion/button";
@@ -97,8 +101,14 @@ export function Login() {
   };
 
   return (
-    <div className="relative grid min-h-dvh lg:grid-cols-2">
-      <div className="fixed top-4 right-4 z-20">
+    <div className="relative grid min-h-dvh bg-background lg:grid-cols-2">
+      <div className="fixed top-4 right-4 z-20 flex items-center gap-2">
+        <Link
+          to="/pricing"
+          className="hidden h-9 items-center rounded-full border border-border bg-card/80 px-3.5 text-xs font-medium text-muted-foreground backdrop-blur transition-colors hover:border-border-strong hover:text-foreground sm:inline-flex"
+        >
+          定价方案
+        </Link>
         <ThemeToggle
           variant="circle-blur"
           start="top-right"
@@ -107,46 +117,99 @@ export function Login() {
         />
       </div>
 
-      <section className="grid-noise relative hidden flex-col justify-between border-r border-border bg-muted/40 p-12 lg:flex">
-        <div className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
-          <BrandMark className="size-8 rounded-[10px]" />
-          <span>
-            ModalPlane<span className="text-accent">.</span>
-          </span>
+      <section className="mp-hero-mesh relative hidden flex-col justify-between overflow-hidden border-r border-border bg-muted/30 p-12 lg:flex">
+        <div aria-hidden="true" className="mp-grid-fade pointer-events-none absolute inset-0" />
+
+        <div className="relative flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
+            <BrandMark className="size-8 rounded-[10px] shadow-sm" />
+            <span>
+              ModalPlane<span className="text-accent">.</span>
+            </span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card/75 px-3 text-[11px] font-medium text-foreground backdrop-blur transition-colors hover:border-border-strong"
+            >
+              <ArrowLeft className="size-3" />
+              官网首页
+            </Link>
+            <Link
+              to="/pricing"
+              className="inline-flex h-8 items-center rounded-full border border-border bg-card/75 px-3 text-[11px] font-medium text-muted-foreground backdrop-blur transition-colors hover:border-border-strong hover:text-foreground"
+            >
+              定价方案
+            </Link>
+          </div>
         </div>
 
-        <div className="max-w-xl space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-[10px] font-medium tracking-[0.16em] text-accent uppercase">
-            Unified Multimodal Workbench
+        <div className="relative max-w-xl space-y-6">
+          <div className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-card/80 px-3 py-1 text-[10px] font-semibold tracking-[0.16em] text-accent uppercase backdrop-blur">
+            <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+            Apache-2.0 · Unified Multimodal Workbench
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl xl:text-[2.6rem] xl:leading-[1.18]">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl xl:text-[2.7rem] xl:leading-[1.16]">
             统一连接所有模态，
             <br />
-            让输入与产物自由流转。
+            <span className="mp-text-gradient">让输入与产物自由流转。</span>
           </h1>
           <p className="text-sm leading-7 text-muted-foreground">
             文字、文档、图片、音频与视频统一进入任务队列执行。每次运行独立隔离、可追踪、可复用产物继续下一跳。
           </p>
-          <div className="flex flex-wrap gap-2 pt-2">
+          <div className="flex flex-wrap gap-2 pt-1">
             {MODALITIES.map((item) => (
               <span
                 key={item.label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-3 py-1.5 text-xs text-foreground/85"
+                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-3 py-1.5 text-xs text-foreground/90 backdrop-blur"
               >
                 <item.icon className="size-3.5 text-accent" />
                 {item.label}
               </span>
             ))}
           </div>
+
+          <div className="grid grid-cols-3 gap-3 pt-2">
+            {[
+              { icon: ShieldCheck, title: "Apache-2.0", desc: "开源可商用自托管" },
+              { icon: Lock, title: "AES-256-GCM", desc: "凭据服务端加密隔离" },
+              { icon: Terminal, title: "MCP 就绪", desc: "12 工具 · OpenAPI 3.1" },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-2xl border border-border bg-card/65 p-3.5 backdrop-blur"
+              >
+                <item.icon className="size-4 text-accent" />
+                <div className="mt-2 text-xs font-semibold text-foreground">{item.title}</div>
+                <div className="mt-0.5 text-[10px] text-muted-foreground">{item.desc}</div>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          基于 PostgreSQL + pg-boss 原子队列与私有流式资产存储
+        <p className="relative text-xs text-muted-foreground">
+          基于 PostgreSQL + pg-boss 原子队列与私有流式资产存储 · 无隐藏遥测
         </p>
       </section>
 
-      <section className="flex items-center justify-center p-6 sm:p-10">
-        <Card className="w-full max-w-md border-border/80 bg-card/90 shadow-lg">
+      <section className="flex flex-col items-center justify-center p-6 sm:p-10">
+        <div className="mb-4 flex w-full max-w-md items-center justify-between lg:hidden">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" />
+            返回官网首页
+          </Link>
+          <Link
+            to="/pricing"
+            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            定价方案
+          </Link>
+        </div>
+
+        <Card className="mp-surface-elevated w-full max-w-md rounded-3xl border">
           <CardHeader>
             <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-foreground lg:hidden">
               <BrandMark className="size-5 rounded-md" />

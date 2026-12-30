@@ -678,12 +678,19 @@ export function Workspace() {
         title="统一多模态工作台"
         detail="文字、文档、图片、音频、视频统一入口提交，在独立队列中安全执行并保存可复用产物。"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-border bg-card px-3 py-1 text-[11px] text-muted-foreground tabular-nums">
+            已接入 {models.length} 个部署
+          </span>
           <span className="rounded-full border border-border bg-card px-3 py-1 text-[11px] text-muted-foreground tabular-nums">
             活跃任务 {user.quotas.activeTasks} / {formatQuotaCount(user.quotas.maxActiveTasks)}
           </span>
-          {user.role === "admin" && (
-            <RouterButtonLink to="/admin/models">配置模型</RouterButtonLink>
+          {user.role === "admin" ? (
+            <RouterButtonLink to="/admin/models" variant="primary">
+              配置模型
+            </RouterButtonLink>
+          ) : (
+            <RouterButtonLink to="/pricing">查看方案</RouterButtonLink>
           )}
         </div>
       </PageHeading>
@@ -719,9 +726,12 @@ export function Workspace() {
               variant={isSelected ? "outlined" : "muted"}
               size="compact"
               className={cn(
-                "relative overflow-hidden py-0 transition-colors",
-                available ? "cursor-pointer hover:border-border-strong" : "opacity-55",
-                isSelected && "border-accent bg-accent/5 ring-1 ring-accent/30",
+                "relative overflow-hidden py-0 transition-all duration-200",
+                available
+                  ? "mp-surface-elevated cursor-pointer hover:-translate-y-0.5 hover:border-border-strong"
+                  : "opacity-55",
+                isSelected &&
+                  "border-accent/60 bg-gradient-to-b from-accent/10 to-card ring-1 ring-accent/35 shadow-[0_12px_30px_-18px_var(--accent)]",
               )}
             >
               <button
@@ -784,7 +794,7 @@ export function Workspace() {
           onSubmit={submit}
           className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(310px,1fr)]"
         >
-          <Card className="flex flex-col gap-0 py-0">
+          <Card className="mp-surface-elevated flex flex-col gap-0 py-0">
             <CardHeader className="flex flex-row items-center justify-between border-b border-border py-4">
               <div className="space-y-0.5">
                 <CardTitle className="flex items-center gap-2 text-sm">
@@ -935,7 +945,7 @@ export function Workspace() {
             </CardContent>
           </Card>
 
-          <Card className="flex flex-col gap-0 py-0">
+          <Card className="mp-surface-elevated flex flex-col gap-0 py-0">
             <CardHeader className="flex flex-row items-center justify-between border-b border-border py-4">
               <div className="space-y-0.5">
                 <CardTitle className="flex items-center gap-2 text-sm">

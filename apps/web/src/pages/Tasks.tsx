@@ -150,7 +150,7 @@ export function Tasks() {
         </div>
       </div>
 
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card className="mp-surface-elevated gap-0 overflow-hidden py-0">
         <CardContent className="p-0">
           {query.isPending ? (
             <Loading />
