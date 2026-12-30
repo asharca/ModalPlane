@@ -179,6 +179,38 @@ export type AdminUserSummary = {
   role: UserRole;
 };
 
+export type QuotaOverrideValue = number | "unlimited" | null;
+
+export type QuotaOverrides = {
+  maxActiveTasks: QuotaOverrideValue;
+  maxAssets: QuotaOverrideValue;
+  maxStorageBytes: QuotaOverrideValue;
+  maxUploadBytes: QuotaOverrideValue;
+};
+
+export type EffectiveQuotas = {
+  maxActiveTasks: number | null;
+  maxAssets: number | null;
+  maxStorageBytes: number | null;
+  maxUploadBytes: number | null;
+};
+
+export type AdminUserQuotaSnapshot = {
+  effective: EffectiveQuotas;
+  overrides: QuotaOverrides;
+};
+
+export type AdminQuotaDefaultsSnapshot = {
+  envDefaults: {
+    maxActiveTasks: number;
+    maxAssets: number;
+    maxStorageBytes: number;
+    maxUploadBytes: number;
+  };
+  overrides: QuotaOverrides;
+  effective: EffectiveQuotas;
+};
+
 export type AdminUserSnapshot = AdminUserSummary & {
   createdAt: string;
   stats: {
@@ -188,6 +220,7 @@ export type AdminUserSnapshot = AdminUserSummary & {
     storageBytes: number;
     apiKeyCount: number;
   };
+  quotas: AdminUserQuotaSnapshot;
 };
 
 export type AdminOverviewSnapshot = {
@@ -230,12 +263,12 @@ export type CurrentUserSnapshot = {
   role: UserRole;
   quotas: {
     activeTasks: number;
-    maxActiveTasks: number;
+    maxActiveTasks: number | null;
     assetCount: number;
-    maxAssets: number;
+    maxAssets: number | null;
     storageBytes: number;
-    maxStorageBytes: number;
-    maxUploadBytes: number;
+    maxStorageBytes: number | null;
+    maxUploadBytes: number | null;
   };
 };
 

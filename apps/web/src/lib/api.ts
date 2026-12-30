@@ -112,6 +112,11 @@ export const formatBytes = (n: number) =>
         ? `${(n / 1024 ** 2).toFixed(1)} MB`
         : `${(n / 1024 ** 3).toFixed(2)} GB`;
 
+export const formatQuotaCount = (limit: number | null) => (limit === null ? "无限" : String(limit));
+
+export const formatQuotaBytes = (limit: number | null) =>
+  limit === null ? "无限" : formatBytes(limit);
+
 export const formatTime = (value: string) =>
   new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit",

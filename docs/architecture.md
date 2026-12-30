@@ -33,6 +33,7 @@ interface ModelAdapter {
 ## 安全与下载范围支持
 
 - **个人与管理员双侧边栏及权限边界**：个人端接口（`/api/v1/tasks*`、`/api/v1/assets*`、`/api/v1/api-keys*`、`/mcp`、`/api/v1/stream/*`、`/api/v1/ws/*`）始终强制按当前用户 `ownerId` 隔离；全站任务、资产、用户与模型管理接口一律挂载于 `/api/v1/admin/*`，仅限 `authType === "session" && ownerRole === "admin"` 访问（API 密钥与普通用户一律返回 `403`）。前端为管理员提供独立的管理后台侧边栏（`/admin/*`），个人侧边栏保持纯净不混入管理导航。
+- **三级配额与无限配额**：支持按「单用户覆盖（`user_quotas`）> 全局默认覆盖（`quota_defaults`）> 环境变量默认（`env.MAX_*`）」三级解析活跃任务/并发流、资产数量、存储空间与单文件上传/产物上限；数据库以 `NULL` 表示沿用上级、`0` 表示无限、`> 0` 表示显式上限，对外有效配额以 `null` 表示无限。
 - `GET /api/v1/assets/:id/download`（个人）与 `GET /api/v1/admin/assets/:id/download`（管理员）共享 `serveAssetDownload`，支持 `Accept-Ranges: bytes` 与单段 `Range`（返回 `206 Partial Content` 或 `416`），满足浏览器音视频播放器自由拖拽。
 - 仅对经魔数验证的安全光栅图片（PNG/JPEG/WebP/GIF/BMP）、音视频和 PDF 在非 `?download=1` 时返回 `inline`，其余或显式 `?download=1` 一律 `attachment` 并始终附带 `X-Content-Type-Options: nosniff`。Markdown 输出通过 `react-markdown` 安全渲染，不执行上游 HTML。
 
@@ -41,3 +42,5 @@ interface ModelAdapter {
 - `0000_initial.sql`：基础认证、资产与任务表。
 - `0001_pg_boss_remote_jobs.sql`：移除 outbox，接入 `pg-boss` 与 `remote_handle`。
 - `0002_unified_multimodal_admin.sql`：为 `"user"` 增加 `role`（`user` / `admin`），新增 `model_connections` 与 `model_deployments` 表。
+- `0003_api_keys.sql`：新增 Better Auth `apikey` 表。
+- `0004_user_quotas.sql`：新增 `quota_defaults` 与 `user_quotas` 表，支持管理员配置全局默认与单用户配额覆盖（含无限配额）。

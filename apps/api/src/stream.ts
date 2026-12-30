@@ -14,6 +14,7 @@ import type { Database } from "@modalplane/database";
 import { assets } from "@modalplane/database/schema";
 import { getDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import { resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
 import { detectMimeFromBuffer, type LocalStorage } from "@modalplane/storage";
 import { and, eq } from "drizzle-orm";
@@ -32,9 +33,9 @@ export class StreamLimiter {
     this.maxConcurrent = Math.max(1, maxConcurrent);
   }
 
-  acquire(ownerId: string): () => void {
+  acquire(ownerId: string, maxConcurrent: number | null = this.maxConcurrent): () => void {
     const current = this.counts.get(ownerId) ?? 0;
-    if (current >= this.maxConcurrent) {
+    if (maxConcurrent !== null && current >= maxConcurrent) {
       throw new DomainError("ACTIVE_TASK_LIMIT", 429);
     }
     this.counts.set(ownerId, current + 1);
@@ -417,7 +418,8 @@ export function createStreamRoutes({
       body.format === "binary" ||
       (body.format === undefined && prefersBinaryAudio(c.req.header("Accept")));
 
-    const release = limiter.acquire(c.get("ownerId"));
+    const quotas = await loadUserEffectiveQuotas(db, env, c.get("ownerId"));
+    const release = limiter.acquire(c.get("ownerId"), quotas.maxActiveTasks);
     const controller = new AbortController();
     const onDisconnect = () => controller.abort();
     c.req.raw.signal.addEventListener("abort", onDisconnect, { once: true });
@@ -591,7 +593,8 @@ export function createStreamRoutes({
       parsedParamsInput,
     ) as Record<string, Json>;
 
-    const release = limiter.acquire(c.get("ownerId"));
+    const quotas = await loadUserEffectiveQuotas(db, env, c.get("ownerId"));
+    const release = limiter.acquire(c.get("ownerId"), quotas.maxActiveTasks);
     const controller = new AbortController();
     const onDisconnect = () => controller.abort();
     c.req.raw.signal.addEventListener("abort", onDisconnect, { once: true });

@@ -244,12 +244,48 @@ export function buildOpenApiDocument(lang: DocsLanguage = "zh") {
               ],
               properties: {
                 activeTasks: { type: "integer" },
-                maxActiveTasks: { type: "integer" },
+                maxActiveTasks: {
+                  type: ["integer", "null"],
+                  description: t(
+                    {
+                      zh: "活跃任务与并发流上限，null 表示无限",
+                      en: "Active task and concurrent stream limit; null means unlimited",
+                    },
+                    lang,
+                  ),
+                },
                 assetCount: { type: "integer" },
-                maxAssets: { type: "integer" },
+                maxAssets: {
+                  type: ["integer", "null"],
+                  description: t(
+                    {
+                      zh: "资产数量上限，null 表示无限",
+                      en: "Asset count limit; null means unlimited",
+                    },
+                    lang,
+                  ),
+                },
                 storageBytes: { type: "integer" },
-                maxStorageBytes: { type: "integer" },
-                maxUploadBytes: { type: "integer" },
+                maxStorageBytes: {
+                  type: ["integer", "null"],
+                  description: t(
+                    {
+                      zh: "存储空间上限（字节），null 表示无限",
+                      en: "Storage quota in bytes; null means unlimited",
+                    },
+                    lang,
+                  ),
+                },
+                maxUploadBytes: {
+                  type: ["integer", "null"],
+                  description: t(
+                    {
+                      zh: "单文件上传与产物上限（字节），null 表示无限",
+                      en: "Single-file upload and output limit in bytes; null means unlimited",
+                    },
+                    lang,
+                  ),
+                },
               },
             },
           },

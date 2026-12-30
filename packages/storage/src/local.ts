@@ -27,7 +27,7 @@ export class LocalStorage {
   async writeStream(
     key: string,
     source: AsyncIterable<Uint8Array>,
-    maxBytes: number,
+    maxBytes: number | null,
     expectedBytes?: number,
   ) {
     const destination = this.path(key);
@@ -38,7 +38,10 @@ export class LocalStorage {
     const guard = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         byteSize += chunk.length;
-        if (byteSize > maxBytes || (expectedBytes !== undefined && byteSize > expectedBytes))
+        if (
+          (maxBytes !== null && byteSize > maxBytes) ||
+          (expectedBytes !== undefined && byteSize > expectedBytes)
+        )
           return callback(new StorageError("UPLOAD_TOO_LARGE"));
         hash.update(chunk);
         callback(null, chunk);

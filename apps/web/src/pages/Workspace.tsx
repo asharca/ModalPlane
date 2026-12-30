@@ -57,7 +57,7 @@ import { MorphingModal } from "@/components/motion/morphing-modal";
 import { Switch } from "@/components/motion/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs";
 import { RealtimeAsrPanel, RealtimeTtsBar } from "@/components/RealtimeAudioPanel.tsx";
-import { formatBytes, formatTime, jsonRequest, request } from "@/lib/api.ts";
+import { formatBytes, formatQuotaCount, formatTime, jsonRequest, request } from "@/lib/api.ts";
 import {
   type OperationGroup,
   operationCatalog,
@@ -680,7 +680,7 @@ export function Workspace() {
       >
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-border bg-card px-3 py-1 text-[11px] text-muted-foreground tabular-nums">
-            活跃任务 {user.quotas.activeTasks}/{user.quotas.maxActiveTasks}
+            活跃任务 {user.quotas.activeTasks} / {formatQuotaCount(user.quotas.maxActiveTasks)}
           </span>
           {user.role === "admin" && (
             <RouterButtonLink to="/admin/models">配置模型</RouterButtonLink>

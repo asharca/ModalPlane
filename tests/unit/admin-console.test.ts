@@ -71,8 +71,11 @@ describe("admin console authorization, validation, and asset download", () => {
   it("blocks regular users and admin API keys from all admin console endpoints", async () => {
     const routes: Array<{ method: string; path: string }> = [
       { method: "GET", path: "/api/v1/admin/overview" },
+      { method: "GET", path: "/api/v1/admin/quotas/defaults" },
+      { method: "PUT", path: "/api/v1/admin/quotas/defaults" },
       { method: "GET", path: "/api/v1/admin/users" },
       { method: "PUT", path: "/api/v1/admin/users/user-1/role" },
+      { method: "PUT", path: "/api/v1/admin/users/user-1/quotas" },
       { method: "GET", path: "/api/v1/admin/tasks" },
       { method: "GET", path: "/api/v1/admin/tasks/00000000-0000-4000-8000-000000000001" },
       { method: "GET", path: "/api/v1/admin/tasks/00000000-0000-4000-8000-000000000001/events" },
@@ -211,6 +214,35 @@ describe("admin console authorization, validation, and asset download", () => {
     });
     expect(lastAdmin.status).toBe(409);
     expect((await lastAdmin.json()).error.code).toBe("LAST_ADMIN_PROTECTED");
+
+    const invalidQuotaPayloads = [
+      { maxActiveTasks: 0, maxAssets: null, maxStorageBytes: null, maxUploadBytes: null },
+      { maxActiveTasks: -1, maxAssets: null, maxStorageBytes: null, maxUploadBytes: null },
+      { maxActiveTasks: "foo", maxAssets: null, maxStorageBytes: null, maxUploadBytes: null },
+      { maxActiveTasks: 1.5, maxAssets: null, maxStorageBytes: null, maxUploadBytes: null },
+      {
+        maxActiveTasks: null,
+        maxAssets: null,
+        maxStorageBytes: null,
+        maxUploadBytes: null,
+        extraKey: 1,
+      },
+    ];
+    for (const payload of invalidQuotaPayloads) {
+      const defaultsRes = await adminApp.request("/api/v1/admin/quotas/defaults", {
+        method: "PUT",
+        headers: authHeaders(adminIdentity, { "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      });
+      expect(defaultsRes.status).toBe(400);
+
+      const userRes = await adminApp.request("/api/v1/admin/users/user-2/quotas", {
+        method: "PUT",
+        headers: authHeaders(adminIdentity, { "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      });
+      expect(userRes.status).toBe(400);
+    }
   });
 
   it("serves inline/attachment downloads, byte ranges, 416, non-ready 404, and missing file 410", async () => {

@@ -254,3 +254,62 @@ export const apikey = pgTable(
     index("apikey_key_idx").on(t.key),
   ],
 );
+
+// Admin-managed global default quotas and per-user quota overrides.
+// Encoding: NULL = inherit fallback, 0 = unlimited, > 0 = explicit cap.
+export const quotaDefaults = pgTable(
+  "quota_defaults",
+  {
+    id: text("id").primaryKey().default("default"),
+    maxActiveTasks: integer("max_active_tasks"),
+    maxAssets: integer("max_assets"),
+    maxStorageBytes: bigint("max_storage_bytes", { mode: "number" }),
+    maxUploadBytes: bigint("max_upload_bytes", { mode: "number" }),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("quota_defaults_id_valid", sql`${t.id} = 'default'`),
+    check(
+      "quota_defaults_max_active_tasks_valid",
+      sql`${t.maxActiveTasks} IS NULL OR ${t.maxActiveTasks} >= 0`,
+    ),
+    check("quota_defaults_max_assets_valid", sql`${t.maxAssets} IS NULL OR ${t.maxAssets} >= 0`),
+    check(
+      "quota_defaults_max_storage_bytes_valid",
+      sql`${t.maxStorageBytes} IS NULL OR ${t.maxStorageBytes} >= 0`,
+    ),
+    check(
+      "quota_defaults_max_upload_bytes_valid",
+      sql`${t.maxUploadBytes} IS NULL OR ${t.maxUploadBytes} >= 0`,
+    ),
+  ],
+);
+
+export const userQuotas = pgTable(
+  "user_quotas",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    maxActiveTasks: integer("max_active_tasks"),
+    maxAssets: integer("max_assets"),
+    maxStorageBytes: bigint("max_storage_bytes", { mode: "number" }),
+    maxUploadBytes: bigint("max_upload_bytes", { mode: "number" }),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "user_quotas_max_active_tasks_valid",
+      sql`${t.maxActiveTasks} IS NULL OR ${t.maxActiveTasks} >= 0`,
+    ),
+    check("user_quotas_max_assets_valid", sql`${t.maxAssets} IS NULL OR ${t.maxAssets} >= 0`),
+    check(
+      "user_quotas_max_storage_bytes_valid",
+      sql`${t.maxStorageBytes} IS NULL OR ${t.maxStorageBytes} >= 0`,
+    ),
+    check(
+      "user_quotas_max_upload_bytes_valid",
+      sql`${t.maxUploadBytes} IS NULL OR ${t.maxUploadBytes} >= 0`,
+    ),
+  ],
+);

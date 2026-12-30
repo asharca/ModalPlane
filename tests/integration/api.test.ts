@@ -11,8 +11,10 @@ import {
   assets,
   modelConnections,
   modelDeployments,
+  quotaDefaults,
   tasks,
   user,
+  userQuotas,
 } from "@modalplane/database/schema";
 import { buildCatalog } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
@@ -137,9 +139,11 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
   afterAll(async () => {
     await boss?.stop();
     if (connection) {
+      await connection.db.delete(quotaDefaults).where(eq(quotaDefaults.id, "default"));
       await connection.db.delete(modelDeployments).where(eq(modelDeployments.id, "int-chat"));
       await connection.db.delete(modelConnections).where(eq(modelConnections.id, "int-conn"));
       if (userIds.length) {
+        await connection.db.delete(userQuotas).where(inArray(userQuotas.userId, userIds));
         await connection.db.delete(tasks).where(inArray(tasks.ownerId, userIds));
         await connection.db.delete(assets).where(inArray(assets.ownerId, userIds));
         await connection.db.delete(user).where(inArray(user.id, userIds));
@@ -1081,6 +1085,283 @@ describe.skipIf(!databaseUrl)("PostgreSQL-backed authenticated API", () => {
         method: "DELETE",
         headers: headers(cookie),
       });
+    }
+  });
+
+  it("enforces admin-managed global default and per-user quotas including unlimited", async () => {
+    const bobMeBefore = await (await app.request("/api/v1/me", { headers: headers(bob) })).json();
+    const bobId = bobMeBefore.id as string;
+
+    // Ensure Alice is admin for the test
+    await connection.db.update(user).set({ role: "admin" }).where(eq(user.id, aliceId));
+    const createdTaskIds: string[] = [];
+    const createdAssetIds: string[] = [];
+
+    try {
+      const defaultsBefore = await app.request("/api/v1/admin/quotas/defaults", {
+        headers: headers(alice),
+      });
+      expect(defaultsBefore.status).toBe(200);
+      expect(await defaultsBefore.json()).toMatchObject({
+        overrides: {
+          maxActiveTasks: null,
+          maxAssets: null,
+          maxStorageBytes: null,
+          maxUploadBytes: null,
+        },
+        effective: {
+          maxActiveTasks: env.MAX_ACTIVE_TASKS_PER_USER,
+          maxAssets: env.MAX_ASSETS_PER_USER,
+          maxStorageBytes: env.MAX_STORAGE_BYTES_PER_USER,
+          maxUploadBytes: env.MAX_UPLOAD_BYTES,
+        },
+      });
+
+      // Set tight per-user quota on Bob
+      const tightRes = await app.request(
+        `/api/v1/admin/users/${encodeURIComponent(bobId)}/quotas`,
+        {
+          method: "PUT",
+          headers: headers(alice),
+          body: JSON.stringify({
+            maxActiveTasks: 1,
+            maxAssets: 1,
+            maxStorageBytes: 1024,
+            maxUploadBytes: 32,
+          }),
+        },
+      );
+      expect(tightRes.status).toBe(200);
+      expect(await tightRes.json()).toMatchObject({
+        userId: bobId,
+        quotas: {
+          overrides: {
+            maxActiveTasks: 1,
+            maxAssets: 1,
+            maxStorageBytes: 1024,
+            maxUploadBytes: 32,
+          },
+          effective: {
+            maxActiveTasks: 1,
+            maxAssets: 1,
+            maxStorageBytes: 1024,
+            maxUploadBytes: 32,
+          },
+        },
+      });
+
+      const bobUsersList = await (
+        await app.request("/api/v1/admin/users?limit=50", { headers: headers(alice) })
+      ).json();
+      const bobRow = bobUsersList.items.find((item: { id: string }) => item.id === bobId);
+      expect(bobRow.quotas.effective).toEqual({
+        maxActiveTasks: 1,
+        maxAssets: 1,
+        maxStorageBytes: 1024,
+        maxUploadBytes: 32,
+      });
+
+      // 1st task succeeds; 2nd active task blocked by maxActiveTasks=1
+      const t1 = await app.request("/api/v1/tasks", {
+        method: "POST",
+        headers: { ...headers(bob), "Idempotency-Key": `quota-t1-${randomUUID()}` },
+        body: JSON.stringify({
+          operation: "system.echo",
+          deploymentId: "demo-echo",
+          inputs: [{ slot: "text", type: "text", text: "first task" }],
+          parameters: { delayMs: 0 },
+        }),
+      });
+      expect(t1.status).toBe(202);
+      const task1Id = (await t1.json()).task.id as string;
+      createdTaskIds.push(task1Id);
+
+      const t2Blocked = await app.request("/api/v1/tasks", {
+        method: "POST",
+        headers: { ...headers(bob), "Idempotency-Key": `quota-t2-${randomUUID()}` },
+        body: JSON.stringify({
+          operation: "system.echo",
+          deploymentId: "demo-echo",
+          inputs: [{ slot: "text", type: "text", text: "second task" }],
+          parameters: { delayMs: 0 },
+        }),
+      });
+      expect(t2Blocked.status).toBe(429);
+      expect((await t2Blocked.json()).error.code).toBe("ACTIVE_TASK_LIMIT");
+
+      // Oversized upload blocked by maxUploadBytes=32
+      const bigUpload = await app.request("/api/v1/uploads", {
+        method: "POST",
+        headers: headers(bob),
+        body: JSON.stringify({ filename: "big.txt", byteSize: 64 }),
+      });
+      expect(bigUpload.status).toBe(413);
+      expect((await bigUpload.json()).error.code).toBe("UPLOAD_TOO_LARGE");
+
+      // 1st small upload succeeds; 2nd upload blocked by maxAssets=1
+      const tinyPdf = "%PDF-1.4\n%%EOF\n";
+      const smallUpload1 = await app.request("/api/v1/uploads", {
+        method: "POST",
+        headers: headers(bob),
+        body: JSON.stringify({ filename: "small1.pdf", byteSize: tinyPdf.length }),
+      });
+      expect(smallUpload1.status).toBe(201);
+      const small1 = await smallUpload1.json();
+      createdAssetIds.push(small1.asset.id);
+      const putSmall1 = await app.request(small1.uploadUrl, {
+        method: "PUT",
+        headers: { Origin: origin, Cookie: bob, "Content-Type": "application/octet-stream" },
+        body: tinyPdf,
+      });
+      expect(putSmall1.status).toBe(200);
+
+      const smallUpload2Blocked = await app.request("/api/v1/uploads", {
+        method: "POST",
+        headers: headers(bob),
+        body: JSON.stringify({ filename: "small2.pdf", byteSize: tinyPdf.length }),
+      });
+      expect(smallUpload2Blocked.status).toBe(429);
+      expect((await smallUpload2Blocked.json()).error.code).toBe("ASSET_QUOTA_EXCEEDED");
+
+      // Worker output streaming enforces maxUploadBytes=32
+      await expect(processTask(job(task1Id, 0), dependencies)).rejects.toThrow(
+        "PROVIDER_OUTPUT_TOO_LARGE",
+      );
+
+      // Raise maxUploadBytes to 1024 while keeping maxAssets=1; Worker commit hits ASSET_QUOTA_EXCEEDED
+      const assetQuotaRes = await app.request(
+        `/api/v1/admin/users/${encodeURIComponent(bobId)}/quotas`,
+        {
+          method: "PUT",
+          headers: headers(alice),
+          body: JSON.stringify({
+            maxActiveTasks: 1,
+            maxAssets: 1,
+            maxStorageBytes: 1024,
+            maxUploadBytes: 1024,
+          }),
+        },
+      );
+      expect(assetQuotaRes.status).toBe(200);
+      await processTask(job(task1Id, 1), dependencies);
+      const [failedTask] = await connection.db.select().from(tasks).where(eq(tasks.id, task1Id));
+      expect(failedTask.status).toBe("failed");
+      expect(failedTask.errorCode).toBe("ASSET_QUOTA_EXCEEDED");
+
+      // Upgrade Bob to unlimited across all 4 dimensions
+      const unlimitedRes = await app.request(
+        `/api/v1/admin/users/${encodeURIComponent(bobId)}/quotas`,
+        {
+          method: "PUT",
+          headers: headers(alice),
+          body: JSON.stringify({
+            maxActiveTasks: "unlimited",
+            maxAssets: "unlimited",
+            maxStorageBytes: "unlimited",
+            maxUploadBytes: "unlimited",
+          }),
+        },
+      );
+      expect(unlimitedRes.status).toBe(200);
+      const bobMeUnlimited = await (
+        await app.request("/api/v1/me", { headers: headers(bob) })
+      ).json();
+      expect(bobMeUnlimited.quotas).toMatchObject({
+        maxActiveTasks: null,
+        maxAssets: null,
+        maxStorageBytes: null,
+        maxUploadBytes: null,
+      });
+
+      // Now Bob can upload more assets and run tasks with Worker output commit
+      const smallUpload2 = await app.request("/api/v1/uploads", {
+        method: "POST",
+        headers: headers(bob),
+        body: JSON.stringify({ filename: "small2.txt", byteSize: 8 }),
+      });
+      expect(smallUpload2.status).toBe(201);
+      createdAssetIds.push((await smallUpload2.json()).asset.id);
+
+      const t3 = await app.request("/api/v1/tasks", {
+        method: "POST",
+        headers: { ...headers(bob), "Idempotency-Key": `quota-t3-${randomUUID()}` },
+        body: JSON.stringify({
+          operation: "system.echo",
+          deploymentId: "demo-echo",
+          inputs: [{ slot: "text", type: "text", text: "unlimited task" }],
+          parameters: { delayMs: 0 },
+        }),
+      });
+      expect(t3.status).toBe(202);
+      const task3Id = (await t3.json()).task.id as string;
+      createdTaskIds.push(task3Id);
+      await processTask(job(task3Id), dependencies);
+      const [succeededTask] = await connection.db.select().from(tasks).where(eq(tasks.id, task3Id));
+      expect(succeededTask.status).toBe("succeeded");
+      for (const out of succeededTask.result?.outputs ?? []) {
+        createdAssetIds.push(out.assetId);
+      }
+
+      // Reset Bob's overrides to inherit global defaults (set global default to unlimited assets & tasks)
+      const globalSet = await app.request("/api/v1/admin/quotas/defaults", {
+        method: "PUT",
+        headers: headers(alice),
+        body: JSON.stringify({
+          maxActiveTasks: "unlimited",
+          maxAssets: "unlimited",
+          maxStorageBytes: null,
+          maxUploadBytes: null,
+        }),
+      });
+      expect(globalSet.status).toBe(200);
+      await app.request(`/api/v1/admin/users/${encodeURIComponent(bobId)}/quotas`, {
+        method: "PUT",
+        headers: headers(alice),
+        body: JSON.stringify({
+          maxActiveTasks: null,
+          maxAssets: null,
+          maxStorageBytes: null,
+          maxUploadBytes: null,
+        }),
+      });
+      const bobInherited = await (
+        await app.request("/api/v1/me", { headers: headers(bob) })
+      ).json();
+      expect(bobInherited.quotas).toMatchObject({
+        maxActiveTasks: null,
+        maxAssets: null,
+        maxStorageBytes: env.MAX_STORAGE_BYTES_PER_USER,
+        maxUploadBytes: env.MAX_UPLOAD_BYTES,
+      });
+
+      // Reset global defaults back to env defaults
+      const globalReset = await app.request("/api/v1/admin/quotas/defaults", {
+        method: "PUT",
+        headers: headers(alice),
+        body: JSON.stringify({
+          maxActiveTasks: null,
+          maxAssets: null,
+          maxStorageBytes: null,
+          maxUploadBytes: null,
+        }),
+      });
+      expect(globalReset.status).toBe(200);
+      const bobEnv = await (await app.request("/api/v1/me", { headers: headers(bob) })).json();
+      expect(bobEnv.quotas).toMatchObject({
+        maxActiveTasks: env.MAX_ACTIVE_TASKS_PER_USER,
+        maxAssets: env.MAX_ASSETS_PER_USER,
+        maxStorageBytes: env.MAX_STORAGE_BYTES_PER_USER,
+        maxUploadBytes: env.MAX_UPLOAD_BYTES,
+      });
+    } finally {
+      await connection.db.delete(quotaDefaults).where(eq(quotaDefaults.id, "default"));
+      await connection.db.delete(userQuotas).where(eq(userQuotas.userId, bobId));
+      if (createdTaskIds.length) {
+        await connection.db.delete(tasks).where(inArray(tasks.id, createdTaskIds));
+      }
+      if (createdAssetIds.length) {
+        await connection.db.delete(assets).where(inArray(assets.id, createdAssetIds));
+      }
     }
   });
 });

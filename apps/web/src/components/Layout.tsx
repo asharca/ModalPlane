@@ -35,7 +35,7 @@ import {
   type WorkspaceSidebarGroup,
 } from "@/components/workspace/workspace-sidebar";
 import { WorkspaceSidebarShell } from "@/components/workspace/workspace-sidebar-shell";
-import { formatBytes, request } from "@/lib/api.ts";
+import { formatBytes, formatQuotaBytes, request } from "@/lib/api.ts";
 import { authClient } from "@/lib/auth.ts";
 import { operationCatalog } from "@/lib/operations.ts";
 import { useTheme } from "@/lib/theme.tsx";
@@ -55,10 +55,11 @@ function SidebarFooterContent({
 }) {
   const user = useUser();
   const [open, setOpen] = useState(false);
-  const ratio = Math.min(
-    100,
-    Math.round((user.quotas.storageBytes / Math.max(1, user.quotas.maxStorageBytes)) * 100),
-  );
+  const maxStorageBytes = user.quotas.maxStorageBytes;
+  const ratio =
+    maxStorageBytes === null
+      ? null
+      : Math.min(100, Math.round((user.quotas.storageBytes / Math.max(1, maxStorageBytes)) * 100));
 
   return (
     <div className="flex w-full flex-col gap-1">
@@ -130,15 +131,22 @@ function SidebarFooterContent({
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
             <span>存储空间</span>
             <span className="tabular-nums">
-              {formatBytes(user.quotas.storageBytes)} / {formatBytes(user.quotas.maxStorageBytes)}
+              {formatBytes(user.quotas.storageBytes)} / {formatQuotaBytes(maxStorageBytes)}
             </span>
           </div>
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-accent transition-[width]"
-              style={{ width: `${Math.max(2, ratio)}%` }}
-            />
-          </div>
+          {ratio === null ? (
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <div className="h-1 flex-1 rounded-full bg-muted" />
+              <span className="text-[10px] text-accent">不限空间</span>
+            </div>
+          ) : (
+            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-accent transition-[width]"
+                style={{ width: `${Math.max(2, ratio)}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
       <MorphPopover open={open} onOpenChange={setOpen} className="w-full">

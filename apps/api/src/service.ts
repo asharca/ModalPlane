@@ -5,6 +5,7 @@ import type { AssetSnapshot, CurrentUserSnapshot, UserRole } from "@modalplane/c
 import type { Database } from "@modalplane/database";
 import { assets, taskAssets, tasks, user } from "@modalplane/database/schema";
 import type { Environment } from "@modalplane/runtime/config";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import { type LocalStorage, parseByteRange } from "@modalplane/storage";
 import { and, count, desc, eq, ilike, inArray, like, or, type SQL, sql } from "drizzle-orm";
 import type { Context } from "hono";
@@ -147,7 +148,7 @@ export async function getCurrentUserSnapshot(
   env: Environment,
   ownerId: string,
 ): Promise<CurrentUserSnapshot> {
-  const [[accountRow], [activeUsage], [assetUsage]] = await Promise.all([
+  const [[accountRow], [activeUsage], [assetUsage], effectiveQuotas] = await Promise.all([
     db
       .select({ id: user.id, name: user.name, email: user.email, role: user.role })
       .from(user)
@@ -167,6 +168,7 @@ export async function getCurrentUserSnapshot(
       .where(
         and(eq(assets.ownerId, ownerId), inArray(assets.status, ["pending", "uploading", "ready"])),
       ),
+    loadUserEffectiveQuotas(db, env, ownerId),
   ]);
   if (!accountRow) throw new DomainError("UNAUTHENTICATED", 401);
   return {
@@ -176,12 +178,12 @@ export async function getCurrentUserSnapshot(
     role: accountRow.role === "admin" ? "admin" : "user",
     quotas: {
       activeTasks: activeUsage.count,
-      maxActiveTasks: env.MAX_ACTIVE_TASKS_PER_USER,
+      maxActiveTasks: effectiveQuotas.maxActiveTasks,
       assetCount: assetUsage.count,
-      maxAssets: env.MAX_ASSETS_PER_USER,
+      maxAssets: effectiveQuotas.maxAssets,
       storageBytes: Number(assetUsage.bytes),
-      maxStorageBytes: env.MAX_STORAGE_BYTES_PER_USER,
-      maxUploadBytes: env.MAX_UPLOAD_BYTES,
+      maxStorageBytes: effectiveQuotas.maxStorageBytes,
+      maxUploadBytes: effectiveQuotas.maxUploadBytes,
     },
   };
 }
@@ -255,9 +257,12 @@ export async function allocateUserAsset(
   if (!Number.isInteger(input.byteSize) || input.byteSize <= 0) {
     throw new DomainError("INVALID_REQUEST", 400);
   }
-  if (input.byteSize > env.MAX_UPLOAD_BYTES) throw new DomainError("UPLOAD_TOO_LARGE", 413);
   return db.transaction(async (tx) => {
     await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
+    const quotas = await loadUserEffectiveQuotas(tx, env, ownerId);
+    if (quotas.maxUploadBytes !== null && input.byteSize > quotas.maxUploadBytes) {
+      throw new DomainError("UPLOAD_TOO_LARGE", 413);
+    }
     const [usage] = await tx
       .select({ count: count(), bytes: sql<string>`coalesce(sum(${assets.byteSize}),0)` })
       .from(assets)
@@ -265,8 +270,9 @@ export async function allocateUserAsset(
         and(eq(assets.ownerId, ownerId), inArray(assets.status, ["pending", "uploading", "ready"])),
       );
     if (
-      usage.count >= env.MAX_ASSETS_PER_USER ||
-      Number(usage.bytes) + input.byteSize > env.MAX_STORAGE_BYTES_PER_USER
+      (quotas.maxAssets !== null && usage.count >= quotas.maxAssets) ||
+      (quotas.maxStorageBytes !== null &&
+        Number(usage.bytes) + input.byteSize > quotas.maxStorageBytes)
     ) {
       throw new DomainError("ASSET_QUOTA_EXCEEDED", 429);
     }

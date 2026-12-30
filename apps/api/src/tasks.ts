@@ -20,8 +20,10 @@ import {
   user,
 } from "@modalplane/database/schema";
 import { buildDbCatalog, getDeployment, mergeCatalogs } from "@modalplane/runtime/catalog";
+import type { Environment } from "@modalplane/runtime/config";
 import type { Boss } from "@modalplane/runtime/queue";
 import { enqueueTask } from "@modalplane/runtime/queue";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import { and, count, eq, inArray } from "drizzle-orm";
 
 export async function loadLiveCatalog(db: Database, staticCatalog: Map<string, Deployment>) {
@@ -94,7 +96,7 @@ export async function submitTask(
   key: string,
   request: TaskRequest,
   catalog: Map<string, Deployment>,
-  maxActive: number,
+  env: Environment,
 ) {
   const requestHash = fingerprint(JSON.parse(JSON.stringify({ ownerId, request })) as Json);
   return db.transaction(async (tx) => {
@@ -122,16 +124,19 @@ export async function submitTask(
           .where(and(eq(assets.ownerId, ownerId), inArray(assets.id, ids)))
       : [];
     validateInputs(deployment, request.operation, request.inputs, foundAssets, ownerId);
-    const [active] = await tx
-      .select({ count: count() })
-      .from(tasks)
-      .where(
-        and(
-          eq(tasks.ownerId, ownerId),
-          inArray(tasks.status, ["queued", "running", "cancel_requested"]),
-        ),
-      );
-    if (active.count >= maxActive) throw new DomainError("ACTIVE_TASK_LIMIT", 429);
+    const quotas = await loadUserEffectiveQuotas(tx, env, ownerId);
+    if (quotas.maxActiveTasks !== null) {
+      const [active] = await tx
+        .select({ count: count() })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.ownerId, ownerId),
+            inArray(tasks.status, ["queued", "running", "cancel_requested"]),
+          ),
+        );
+      if (active.count >= quotas.maxActiveTasks) throw new DomainError("ACTIVE_TASK_LIMIT", 429);
+    }
     const id = randomUUID();
     const first = request.inputs[0];
     const title =

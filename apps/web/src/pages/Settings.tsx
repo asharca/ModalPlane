@@ -2,7 +2,7 @@ import { Blocks, Database, ShieldCheck, Terminal, Workflow } from "lucide-react"
 import { PageHeading, RouterButtonLink } from "@/components/common.tsx";
 import { Alert, AlertContent, AlertDescription, AlertIcon } from "@/components/motion/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/motion/card";
-import { formatBytes } from "@/lib/api.ts";
+import { formatBytes, formatQuotaBytes, formatQuotaCount } from "@/lib/api.ts";
 import { useUser } from "@/lib/user.ts";
 
 export function Settings() {
@@ -38,7 +38,7 @@ export function Settings() {
           </CardHeader>
           <CardContent>
             <div className="text-lg font-semibold tabular-nums text-foreground">
-              {user.quotas.activeTasks} / {user.quotas.maxActiveTasks}
+              {user.quotas.activeTasks} / {formatQuotaCount(user.quotas.maxActiveTasks)}
             </div>
           </CardContent>
         </Card>
@@ -48,7 +48,7 @@ export function Settings() {
           </CardHeader>
           <CardContent>
             <div className="text-lg font-semibold tabular-nums text-foreground">
-              {user.quotas.assetCount} / {user.quotas.maxAssets}
+              {user.quotas.assetCount} / {formatQuotaCount(user.quotas.maxAssets)}
             </div>
           </CardContent>
         </Card>
@@ -56,9 +56,13 @@ export function Settings() {
           <CardHeader className="pb-1">
             <CardTitle className="text-xs text-muted-foreground">存储空间配额</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-0.5">
             <div className="text-lg font-semibold tabular-nums text-foreground">
-              {formatBytes(user.quotas.storageBytes)} / {formatBytes(user.quotas.maxStorageBytes)}
+              {formatBytes(user.quotas.storageBytes)} /{" "}
+              {formatQuotaBytes(user.quotas.maxStorageBytes)}
+            </div>
+            <div className="text-[11px] text-muted-foreground tabular-nums">
+              单文件上限 {formatQuotaBytes(user.quotas.maxUploadBytes)}
             </div>
           </CardContent>
         </Card>

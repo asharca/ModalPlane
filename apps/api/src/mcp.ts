@@ -14,6 +14,7 @@ import { assets, taskEvents, tasks } from "@modalplane/database/schema";
 import { publicDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import type { Boss } from "@modalplane/runtime/queue";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import {
   detectAllowedMime,
   detectMimeFromBuffer,
@@ -354,7 +355,11 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
           contentBase64 !== undefined
             ? decodeStrictBase64(contentBase64)
             : Buffer.from(textContent ?? "", "utf8");
-        const inlineCap = Math.min(env.MAX_UPLOAD_BYTES, INLINE_UPLOAD_CAP_BYTES);
+        const quotas = await loadUserEffectiveQuotas(db, env, ownerId);
+        const inlineCap =
+          quotas.maxUploadBytes === null
+            ? INLINE_UPLOAD_CAP_BYTES
+            : Math.min(quotas.maxUploadBytes, INLINE_UPLOAD_CAP_BYTES);
         if (bytes.byteLength <= 0) throw new DomainError("INVALID_REQUEST", 400);
         if (bytes.byteLength > inlineCap) throw new DomainError("UPLOAD_TOO_LARGE", 413);
 
@@ -665,15 +670,7 @@ function createUserMcpServer(deps: McpDependencies, ownerId: string): McpServer 
         }) as TaskRequest;
         const key = args.idempotencyKey ?? `mcp_${randomUUID().replace(/-/g, "")}`;
         const live = await loadLiveCatalog(db, catalog);
-        const result = await submitTask(
-          db,
-          boss,
-          ownerId,
-          key,
-          taskRequest,
-          live,
-          env.MAX_ACTIVE_TASKS_PER_USER,
-        );
+        const result = await submitTask(db, boss, ownerId, key, taskRequest, live, env);
         const polled = await pollTaskUntilTerminalOrTimeout(
           db,
           ownerId,

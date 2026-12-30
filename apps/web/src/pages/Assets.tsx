@@ -36,7 +36,15 @@ import {
 import { MorphingModal } from "@/components/motion/morphing-modal";
 import { Pagination } from "@/components/motion/pagination";
 import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs";
-import { formatBytes, formatTime, jsonRequest, message, request } from "@/lib/api.ts";
+import {
+  formatBytes,
+  formatQuotaBytes,
+  formatQuotaCount,
+  formatTime,
+  jsonRequest,
+  message,
+  request,
+} from "@/lib/api.ts";
 import { compatibleOperationsForAsset, operationLabel } from "@/lib/operations.ts";
 import { useToast } from "@/lib/toast.tsx";
 import { useUser } from "@/lib/user.ts";
@@ -138,9 +146,9 @@ export function Assets() {
   const dropzone = useDropzone({
     multiple: true,
     disabled: uploading,
-    maxSize: user.quotas.maxUploadBytes,
+    maxSize: user.quotas.maxUploadBytes ?? undefined,
     onDrop: (accepted, rejected) => {
-      if (rejected.length) {
+      if (rejected.length && user.quotas.maxUploadBytes !== null) {
         setUploadError(
           new Error(`文件超过单文件上限 ${formatBytes(user.quotas.maxUploadBytes)}。`),
         );
@@ -191,7 +199,7 @@ export function Assets() {
       >
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-border bg-card px-3 py-1 text-[11px] text-muted-foreground tabular-nums">
-            {user.quotas.assetCount} / {user.quotas.maxAssets} 个文件
+            {user.quotas.assetCount} / {formatQuotaCount(user.quotas.maxAssets)} 个文件
           </span>
           <Button type="button" size="sm" onClick={() => setUploadOpen(true)}>
             <UploadCloud className="size-3.5" />
@@ -558,7 +566,7 @@ export function Assets() {
               </p>
               <p className="text-[11px] text-muted-foreground">
                 支持 PDF / Office / 图片 / 音频 / 视频 · 单文件上限{" "}
-                {formatBytes(user.quotas.maxUploadBytes)}
+                {formatQuotaBytes(user.quotas.maxUploadBytes)}
               </p>
             </div>
           </div>

@@ -24,6 +24,7 @@ import {
 import type { Environment } from "@modalplane/runtime/config";
 import type { Boss, TaskJob } from "@modalplane/runtime/queue";
 import { enqueueTask } from "@modalplane/runtime/queue";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import { resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
 import type { LocalStorage } from "@modalplane/storage";
 import { StorageError } from "@modalplane/storage";
@@ -146,6 +147,7 @@ export async function processTask(
   if (claimed.kind === "cancel") return confirmCancel(db, adapters, claimed.task);
   const { task, resume } = claimed;
   const deployment = task.deploymentSnapshot;
+  const initialQuotas = await loadUserEffectiveQuotas(db, env, task.ownerId);
   const controller = new AbortController();
   // pg-boss aborts job.signal when this worker loses the job (expiry, missed heartbeat, shutdown).
   const signal = AbortSignal.any([controller.signal, job.signal]);
@@ -201,7 +203,7 @@ export async function processTask(
     }
     let metadata: { byteSize: number; sha256: string };
     try {
-      metadata = await storage.writeStream(storageKey, source(), env.MAX_UPLOAD_BYTES);
+      metadata = await storage.writeStream(storageKey, source(), initialQuotas.maxUploadBytes);
     } catch (error) {
       if (error instanceof StorageError && error.code === "UPLOAD_TOO_LARGE")
         throw new DomainError("PROVIDER_OUTPUT_TOO_LARGE");
@@ -352,10 +354,11 @@ export async function processTask(
             inArray(assets.status, ["pending", "uploading", "ready"]),
           ),
         );
+      const quotas = await loadUserEffectiveQuotas(tx, env, task.ownerId);
       const newBytes = staged.reduce((sum, asset) => sum + asset.byteSize, 0);
       if (
-        usage.count + staged.length > env.MAX_ASSETS_PER_USER ||
-        Number(usage.bytes) + newBytes > env.MAX_STORAGE_BYTES_PER_USER
+        (quotas.maxAssets !== null && usage.count + staged.length > quotas.maxAssets) ||
+        (quotas.maxStorageBytes !== null && Number(usage.bytes) + newBytes > quotas.maxStorageBytes)
       )
         throw new DomainError("ASSET_QUOTA_EXCEEDED", 429);
       await tx.insert(assets).values(staged);

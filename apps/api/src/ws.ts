@@ -15,6 +15,7 @@ import type { Database } from "@modalplane/database";
 import { user } from "@modalplane/database/schema";
 import { getDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import { resolveDeploymentApiKey } from "@modalplane/runtime/secrets";
 import type { LocalStorage } from "@modalplane/storage";
 import { eq } from "drizzle-orm";
@@ -845,7 +846,8 @@ export function attachWebSocketServer(
       let release: () => void;
       try {
         identity = await authenticateUpgradeRequest(req, deps);
-        release = deps.limiter.acquire(identity.ownerId);
+        const quotas = await loadUserEffectiveQuotas(deps.db, deps.env, identity.ownerId);
+        release = deps.limiter.acquire(identity.ownerId, quotas.maxActiveTasks);
       } catch (error) {
         const status = error instanceof DomainError ? error.status : 401;
         const code = error instanceof DomainError ? error.code : "UNAUTHENTICATED";

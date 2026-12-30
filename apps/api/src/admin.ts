@@ -19,9 +19,11 @@ import {
   assets,
   modelConnections,
   modelDeployments,
+  quotaDefaults,
   taskEvents,
   tasks,
   user,
+  userQuotas,
 } from "@modalplane/database/schema";
 import {
   DEMO_DEPLOYMENT_ID,
@@ -32,6 +34,14 @@ import {
 } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import type { Boss } from "@modalplane/runtime/queue";
+import {
+  hasAnyQuotaOverride,
+  loadQuotaDefaultsRow,
+  overrideToDbValue,
+  quotaOverridesInputSchema,
+  resolveQuotaDefaults,
+  resolveUserQuotaSnapshot,
+} from "@modalplane/runtime/quotas";
 import { decryptSecret, encryptSecret } from "@modalplane/runtime/secrets";
 import type { LocalStorage } from "@modalplane/storage";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
@@ -296,9 +306,10 @@ export function createAdminRoutes({ db, env, storage, boss, staticCatalog }: Adm
     ]);
 
     const ids = rows.map((row) => row.id);
-    const [taskStats, assetStats, keyStats] = ids.length
-      ? await Promise.all([
-          db
+    const [defaultsRow, taskStats, assetStats, keyStats, quotaRows] = await Promise.all([
+      loadQuotaDefaultsRow(db),
+      ids.length
+        ? db
             .select({
               ownerId: tasks.ownerId,
               total: count(),
@@ -306,8 +317,10 @@ export function createAdminRoutes({ db, env, storage, boss, staticCatalog }: Adm
             })
             .from(tasks)
             .where(inArray(tasks.ownerId, ids))
-            .groupBy(tasks.ownerId),
-          db
+            .groupBy(tasks.ownerId)
+        : Promise.resolve([]),
+      ids.length
+        ? db
             .select({
               ownerId: assets.ownerId,
               count: count(),
@@ -317,21 +330,36 @@ export function createAdminRoutes({ db, env, storage, boss, staticCatalog }: Adm
             .where(
               and(inArray(assets.ownerId, ids), inArray(assets.status, COUNTED_ASSET_STATUSES)),
             )
-            .groupBy(assets.ownerId),
-          db
+            .groupBy(assets.ownerId)
+        : Promise.resolve([]),
+      ids.length
+        ? db
             .select({
               ownerId: apikey.referenceId,
               count: count(),
             })
             .from(apikey)
             .where(inArray(apikey.referenceId, ids))
-            .groupBy(apikey.referenceId),
-        ])
-      : [[], [], []];
+            .groupBy(apikey.referenceId)
+        : Promise.resolve([]),
+      ids.length
+        ? db
+            .select({
+              userId: userQuotas.userId,
+              maxActiveTasks: userQuotas.maxActiveTasks,
+              maxAssets: userQuotas.maxAssets,
+              maxStorageBytes: userQuotas.maxStorageBytes,
+              maxUploadBytes: userQuotas.maxUploadBytes,
+            })
+            .from(userQuotas)
+            .where(inArray(userQuotas.userId, ids))
+        : Promise.resolve([]),
+    ]);
 
     const taskByOwner = new Map(taskStats.map((row) => [row.ownerId, row]));
     const assetByOwner = new Map(assetStats.map((row) => [row.ownerId, row]));
     const keyByOwner = new Map(keyStats.map((row) => [row.ownerId, row]));
+    const quotaByUser = new Map(quotaRows.map((row) => [row.userId, row]));
 
     const items: AdminUserSnapshot[] = rows.map((row) => {
       const t = taskByOwner.get(row.id);
@@ -347,6 +375,7 @@ export function createAdminRoutes({ db, env, storage, boss, staticCatalog }: Adm
           storageBytes: Number(a?.bytes ?? 0),
           apiKeyCount: Number(k?.count ?? 0),
         },
+        quotas: resolveUserQuotaSnapshot(env, defaultsRow, quotaByUser.get(row.id)),
       };
     });
 
@@ -356,6 +385,107 @@ export function createAdminRoutes({ db, env, storage, boss, staticCatalog }: Adm
       limit: query.limit,
       offset: query.offset,
     });
+  });
+
+  admin.get("/quotas/defaults", async (c) => {
+    const defaultsRow = await loadQuotaDefaultsRow(db);
+    return c.json(resolveQuotaDefaults(env, defaultsRow));
+  });
+
+  admin.put("/quotas/defaults", async (c) => {
+    const input = quotaOverridesInputSchema.parse(await c.req.json());
+    const savedRow = await db.transaction(async (tx) => {
+      if (!hasAnyQuotaOverride(input)) {
+        await tx.delete(quotaDefaults).where(eq(quotaDefaults.id, "default"));
+        return null;
+      }
+      const values = {
+        id: "default" as const,
+        maxActiveTasks: overrideToDbValue(input.maxActiveTasks),
+        maxAssets: overrideToDbValue(input.maxAssets),
+        maxStorageBytes: overrideToDbValue(input.maxStorageBytes),
+        maxUploadBytes: overrideToDbValue(input.maxUploadBytes),
+        updatedAt: new Date(),
+      };
+      const [saved] = await tx
+        .insert(quotaDefaults)
+        .values(values)
+        .onConflictDoUpdate({
+          target: quotaDefaults.id,
+          set: {
+            maxActiveTasks: values.maxActiveTasks,
+            maxAssets: values.maxAssets,
+            maxStorageBytes: values.maxStorageBytes,
+            maxUploadBytes: values.maxUploadBytes,
+            updatedAt: values.updatedAt,
+          },
+        })
+        .returning({
+          maxActiveTasks: quotaDefaults.maxActiveTasks,
+          maxAssets: quotaDefaults.maxAssets,
+          maxStorageBytes: quotaDefaults.maxStorageBytes,
+          maxUploadBytes: quotaDefaults.maxUploadBytes,
+        });
+      return saved ?? null;
+    });
+    return c.json(resolveQuotaDefaults(env, savedRow));
+  });
+
+  admin.put("/users/:id/quotas", async (c) => {
+    const targetId = userIdSchema.parse(c.req.param("id"));
+    const input = quotaOverridesInputSchema.parse(await c.req.json());
+    const result = await db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.id, targetId))
+        .for("update");
+      if (!target) throw new DomainError("NOT_FOUND", 404);
+      let savedRow: {
+        maxActiveTasks: number | null;
+        maxAssets: number | null;
+        maxStorageBytes: number | null;
+        maxUploadBytes: number | null;
+      } | null = null;
+      if (!hasAnyQuotaOverride(input)) {
+        await tx.delete(userQuotas).where(eq(userQuotas.userId, targetId));
+      } else {
+        const values = {
+          userId: targetId,
+          maxActiveTasks: overrideToDbValue(input.maxActiveTasks),
+          maxAssets: overrideToDbValue(input.maxAssets),
+          maxStorageBytes: overrideToDbValue(input.maxStorageBytes),
+          maxUploadBytes: overrideToDbValue(input.maxUploadBytes),
+          updatedAt: new Date(),
+        };
+        const [saved] = await tx
+          .insert(userQuotas)
+          .values(values)
+          .onConflictDoUpdate({
+            target: userQuotas.userId,
+            set: {
+              maxActiveTasks: values.maxActiveTasks,
+              maxAssets: values.maxAssets,
+              maxStorageBytes: values.maxStorageBytes,
+              maxUploadBytes: values.maxUploadBytes,
+              updatedAt: values.updatedAt,
+            },
+          })
+          .returning({
+            maxActiveTasks: userQuotas.maxActiveTasks,
+            maxAssets: userQuotas.maxAssets,
+            maxStorageBytes: userQuotas.maxStorageBytes,
+            maxUploadBytes: userQuotas.maxUploadBytes,
+          });
+        savedRow = saved ?? null;
+      }
+      const defaultsRow = await loadQuotaDefaultsRow(tx);
+      return {
+        userId: targetId,
+        quotas: resolveUserQuotaSnapshot(env, defaultsRow, savedRow),
+      };
+    });
+    return c.json(result);
   });
 
   admin.put("/users/:id/role", async (c) => {

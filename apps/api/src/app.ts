@@ -17,6 +17,7 @@ import { apikey, assets, taskEvents, tasks, user } from "@modalplane/database/sc
 import { publicDeployment } from "@modalplane/runtime/catalog";
 import type { Environment } from "@modalplane/runtime/config";
 import type { Boss } from "@modalplane/runtime/queue";
+import { loadUserEffectiveQuotas } from "@modalplane/runtime/quotas";
 import { detectAllowedMime, type LocalStorage, StorageError } from "@modalplane/storage";
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -252,15 +253,7 @@ export function createApp({ db, auth, env, storage, catalog, boss, limiter }: De
       .parse(c.req.header("Idempotency-Key"));
     const request = createTaskSchema.parse(await c.req.json()) as TaskRequest;
     const live = await loadLiveCatalog(db, catalog);
-    const result = await submitTask(
-      db,
-      boss,
-      c.get("ownerId"),
-      key,
-      request,
-      live,
-      env.MAX_ACTIVE_TASKS_PER_USER,
-    );
+    const result = await submitTask(db, boss, c.get("ownerId"), key, request, live, env);
     return c.json(
       { task: serializeTask(result.task), reused: result.reused },
       result.reused ? 200 : 202,
@@ -352,10 +345,11 @@ export function createApp({ db, auth, env, storage, catalog, boss, limiter }: De
       const body = c.req.raw.body;
       if (!body) throw new DomainError("EMPTY_UPLOAD");
       const readable = Readable.fromWeb(body as import("node:stream/web").ReadableStream);
+      const quotas = await loadUserEffectiveQuotas(db, env, asset.ownerId);
       const metadata = await storage.writeStream(
         asset.storageKey,
         readable,
-        env.MAX_UPLOAD_BYTES,
+        quotas.maxUploadBytes,
         asset.byteSize,
       );
       const mimeType = await detectAllowedMime(storage.path(asset.storageKey));
