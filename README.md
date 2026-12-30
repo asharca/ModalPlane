@@ -1,6 +1,16 @@
 # ModalPlane
 
-**统一多模态内容理解与生成工作台。** 接受文字、文档、图片、音频、视频输入，在隔离队列中调度已配置模型，输出文字、结构化文档、图片、音频与视频并保存为可复用私有资产。
+<p align="center">
+  <strong>企业级统一多模态内容理解与生成工作台</strong><br />
+  接受文字、文档、图片、音频、视频输入，在隔离队列中调度已配置模型，输出文字、结构化文档、图片、音频与视频并保存为可复用私有资产。
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-00a9b5.svg" /></a>
+  <a href=".github/workflows/ci.yml"><img alt="CI" src="https://github.com/asharca/ModalPlane/actions/workflows/ci.yml/badge.svg" /></a>
+  <img alt="Node.js >= 22.12" src="https://img.shields.io/badge/Node.js-%3E%3D22.12-339933.svg" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178c6.svg" />
+</p>
 
 <p align="center">
   <a href="docs/assets/promo.mp4">
@@ -16,6 +26,9 @@
 
 ## 已实现能力
 
+- **商业化产品官网与 Open-Core 定价页**（`/`、`/pricing`）：
+  - 公开产品首页内置交互式场景预览台（文档解析 / 实时流式语音 / 视觉与生成 / MCP & CLI）、能力 Bento 矩阵、开发者代码切换区与安全架构说明；
+  - 独立 `/pricing` 定价页提供开源社区版（`¥0`）、专业版（`¥199/月`，年付 `¥159/月` 省 20%）与企业版（联系定制），含席位预算估算器、完整功能对比矩阵、FAQ 手风琴及无在线扣款的方案咨询摘要弹窗。
 - **beUI 统一工作台**（基于 `https://asharca.github.io/ui/llms.txt`）：
   - `WorkspaceSidebarShell` + `WorkspaceSidebar` 侧栏工作区与 `⌘K` 快捷命令面板；
   - 明暗主题视图切换（`ThemeToggle`）、全局 `AnimatedToastStack`、图片灯箱（`ImageViewer`）、进度动效（`AIThinkingLoader` / `ImageGeneration`）；
@@ -92,6 +105,16 @@ docker compose exec api pnpm user:create
 1. **管理员在线配置（推荐）**：以管理员账号登录后进入侧栏“模型配置管理”（`/admin/models`），先添加服务连接（本地服务可用 `http://...`，外部服务强制 `https://`），测试连通性后再绑定适配器与模型名发布。
 2. **配置文件模式**：编辑 `config/models.local.json`（参考 `config/models.example.json`），支持全部非 demo 适配器，并按输入槽位收窄限制；修改后重启 API 与 Worker。
 
+## 版本与定价（Open-Core）
+
+| 方案 | 价格 | 适用场景 | 核心权益 |
+|---|---|---|---|
+| **开源社区版（Community）** | **¥0**（永久免费） | 个人开发者 / 自托管团队 | Apache-2.0 商用许可、全部多模态适配器、PostgreSQL + pg-boss、流式语音、MCP 与 OpenAPI 3.1、独立管理后台 |
+| **专业版（Pro）** | **¥199 / 月**（年付 ¥159 / 月） | 成长型团队 / 高频创作者 | 含 5 席位（扩展 ¥39/人/月，年付 ¥31）、托管高可用控制面、24 路并发、100 GB 私有存储、8×5 优先支持 |
+| **企业版（Enterprise）** | **联系定制** | 政企与大规模私有化 | 全离线 VPC 集群、不限配额与 S3 对象存储对接、定制适配器、安全审计与 99.9% SLA / 7×24 响应 |
+
+> 所有版本均采用 BYOK（Bring Your Own Key）模式，接入自有云端或本地推理服务零加价。完整对比与席位估算见产品内 `/pricing` 页面。
+
 ## 4. 验证
 
 ```bash
@@ -104,6 +127,12 @@ pnpm build            # TypeScript + Vite 生产构建
 # 独立测试库（切勿指向业务库）：
 INTEGRATION_DATABASE_URL=postgresql://.../modalplane_test pnpm test:integration
 ```
+
+## 参与贡献、安全与开源协议
+
+- **开源协议**：本项目以 [Apache License 2.0](LICENSE) 开源发布，允许免费用于个人与商业项目，保留版权声明与协议文本即可。
+- **贡献指南**：提交 PR 或 Issue 前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [社区行为准则](CODE_OF_CONDUCT.md)。
+- **安全漏洞报告**：请遵循 [SECURITY.md](SECURITY.md) 通过私密通道提交，切勿在公开 Issue 中粘贴密钥、令牌或内部地址。
 
 ## 文档
 

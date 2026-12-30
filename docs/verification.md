@@ -16,6 +16,6 @@
 
 ## 外部与未覆盖边界
 
-- 本次没有修改外部 `/home/ashark/Code/personal/OcrPlane` 或 `/home/ashark/Code/personal/ui` 仓库。
+- 本次没有修改外部 `asharca/OcrPlane` 或 `asharca/ui` 仓库。
 - OpenAI 兼容文本/视觉/语音/图像/视频与 MinerU v2 适配器已通过本机 `node:http` 模拟服务端点及真实 `ffmpeg` 抽帧测试，**未使用真实付费云端凭据或在线生产 MinerU 实例联调**。
 - `tests/integration/api.test.ts`、管理员在线模型管理与浏览器端测试均在独立隔离测试库 `modalplane_test` 上运行并已清理测试数据，未改动本机业务库。

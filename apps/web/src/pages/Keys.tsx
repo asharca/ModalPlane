@@ -181,7 +181,7 @@ export function Keys() {
         "# - 多模态任务：submit_task（可选 waitSeconds 等待终态）, list_tasks, get_task, cancel_task, delete_task",
       ].join("\n"),
       cli: [
-        "# 零依赖 Node 22+ CLI（仓库内 packages/cli/modalplane.mjs 或 ToolPlane 插件 modalplane-cli）",
+        "# 零依赖 Node 22+ CLI（仓库内 packages/cli/modalplane.mjs）",
         `export MODALPLANE_BASE_URL="${origin}"`,
         `export MODALPLANE_API_KEY="${credentialPlaceholder}"`,
         "",

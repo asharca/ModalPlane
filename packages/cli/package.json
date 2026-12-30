@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Zero-dependency Node.js CLI for ModalPlane unified multimodal workflows.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "bin": {
     "modalplane": "./modalplane.mjs"
   },

@@ -1,8 +1,30 @@
 {
   "name": "modalplane",
   "version": "0.1.0-alpha.1",
+  "description": "统一多模态内容理解与生成工作台（Apache-2.0 开源），支持文本、文档解析、图像、实时流式语音、视频、OpenAPI 3.1 与 Streamable HTTP MCP。",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/asharca/ModalPlane.git"
+  },
+  "homepage": "https://github.com/asharca/ModalPlane#readme",
+  "bugs": {
+    "url": "https://github.com/asharca/ModalPlane/issues"
+  },
+  "keywords": [
+    "multimodal",
+    "ai-workbench",
+    "mcp",
+    "openapi",
+    "pg-boss",
+    "mineru",
+    "cosyvoice",
+    "funasr",
+    "breeze-tts",
+    "self-hosted"
+  ],
   "packageManager": "pnpm@10.32.1",
   "engines": {
     "node": ">=22.12.0"

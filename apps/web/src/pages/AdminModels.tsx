@@ -112,7 +112,7 @@ export function AdminModels() {
   const [wizardStage, setWizardStage] = useState<WizardStage>("connect");
   const [wizardError, setWizardError] = useState<unknown>();
   const [oauthForm, setOauthForm] = useState({
-    gatewayUrl: "https://model.rhdata.cn",
+    gatewayUrl: "",
     inferenceUrl: "",
     locality: "local" as "local" | "external",
   });
@@ -1186,7 +1186,7 @@ export function AdminModels() {
                         type="url"
                         required
                         value={oauthForm.gatewayUrl}
-                        placeholder="https://model.rhdata.cn"
+                        placeholder="https://gateway.example.com"
                         onChange={(v) => setOauthForm({ ...oauthForm, gatewayUrl: v })}
                       />
                       <div className="flex flex-col gap-1.5">

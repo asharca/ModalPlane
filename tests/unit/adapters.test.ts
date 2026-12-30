@@ -618,7 +618,7 @@ describe("multimodal adapters", () => {
     });
 
     it("does not split English decimals, versions, or domains and breaks long runs on words", () => {
-      const prefix = "Version 0.2.0 at mp.rhdata.cn. Next sentence.";
+      const prefix = "Version 0.2.0 at mp.example.com. Next sentence.";
       const longRun = Array.from({ length: 45 }, (_, i) => `word${i}`).join(" ");
       const input = `${prefix} ${longRun}`;
 
@@ -626,7 +626,7 @@ describe("multimodal adapters", () => {
       expect(segments.length).toBeGreaterThan(1);
       expect(segments[0].startsWith(prefix)).toBe(true);
       expect(segments.some((s) => s.includes("0.2.0"))).toBe(true);
-      expect(segments.some((s) => s.includes("mp.rhdata.cn."))).toBe(true);
+      expect(segments.some((s) => s.includes("mp.example.com."))).toBe(true);
       expect(segments.join(" ").replace(/\s+/g, " ")).toBe(input);
     });
 

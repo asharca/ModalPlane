@@ -1,0 +1,18 @@
+name: Feature request
+description: 提出新功能建议或新的多模态适配器需求
+title: '[Feature] '
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与需求背景
+      description: 描述你想解决的问题或希望接入的多模态能力 / 协议。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述期望的交互、API 或适配器行为。勿粘贴任何真实密钥或私有数据。
+    validations:
+      required: true
